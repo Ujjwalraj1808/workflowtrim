@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1328px;height:531px;background:#fff;font-family:Inter,sans-serif;color:#14213D}
+.wrap{padding:34px 36px 30px;height:100%;display:flex;flex-direction:column;justify-content:space-between}
+h1{font-size:38px;font-weight:700;letter-spacing:-.4px}
+h1 span{color:#B5121B}
+.row{display:flex;align-items:center}
+.box{flex:1;border:4px solid #14213D;border-radius:20px;padding:20px 18px 22px;display:flex;flex-direction:column;gap:10px;height:232px}
+.box.hl{border-color:#B5121B;background:#FBEFEF}
+.step{font-size:26px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;color:#B5121B}
+.big{font-size:58px;font-weight:800;line-height:1;letter-spacing:-1.5px;white-space:nowrap}
+.txt{font-size:28px;line-height:1.25;font-weight:500;white-space:nowrap}
+.arrow{width:38px;display:flex;justify-content:center}
+.arrow svg{width:30px;height:30px}
+.foot{font-size:26px;color:#4A5568;font-weight:500}
+</style></head><body><div class="wrap">
+<h1>WorkflowTrim: <span>resource-waste smells</span> in GitHub Actions</h1>
+<div class="row">
+ <div class="box"><div class="step">Input</div><div class="big">817</div><div class="txt">repositories<br>8,945 workflows</div></div>
+ <div class="arrow"><svg viewBox="0 0 40 40"><path d="M4 20h28M22 9l11 11-11 11" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+ <div class="box"><div class="step">Detect</div><div class="big">8 smells</div><div class="txt">in 99.8% of repos<br>P 0.80, R 0.99</div></div>
+ <div class="arrow"><svg viewBox="0 0 40 40"><path d="M4 20h28M22 9l11 11-11 11" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+ <div class="box"><div class="step">Repair</div><div class="big">6 smells</div><div class="txt">4 safety checks<br>83.3% correct</div></div>
+ <div class="arrow"><svg viewBox="0 0 40 40"><path d="M4 20h28M22 9l11 11-11 11" fill="none" stroke="#14213D" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+ <div class="box hl"><div class="step">Measure</div><div class="big">1.12%</div><div class="txt">job minutes saved<br>in 20 run histories</div></div>
+</div>
+<div class="foot">Deterministic rule-based repairs · savings from each repository's own run history</div>
+</div></body></html>

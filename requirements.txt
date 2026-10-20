@@ -1,10 +1,13 @@
-pyyaml
-requests
-pytest
-streamlit
-pandas
-ruamel.yaml
-actionlint-py
-openpyxl
-numpy
-scipy
+# Versions with which the 82 tests and the study scripts were last run (18 Oct 2026, Python 3.13).
+pyyaml==6.0.3
+requests==2.34.2
+pytest==9.1.1
+streamlit==1.66.0
+pandas==3.0.6
+ruamel.yaml==0.19.1
+actionlint-py==1.7.12.25
+openpyxl==3.1.5
+numpy==2.5.4
+scipy==1.18.1
+# paper/figures only (not needed for the tool or the study scripts)
+matplotlib>=3.8

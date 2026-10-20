@@ -1,10 +1,10 @@
 # WorkflowTrim
 
-Automated detection and repair of resource-waste smells in GitHub Actions CI/CD workflows.
+Automated detection, repair and savings measurement of resource-waste smells in GitHub Actions CI/CD workflows.
 
 WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repository and checks them against a catalogue of eight resource-waste smells: configuration patterns that are valid and functional but cause compute minutes to be consumed without contributing to the workflow's purpose.
 
-**Status:** v0.5 — detector (v0.4 rules), dataset of 1,000 searched / 817 included repositories, RQ2 detector evaluation, automated repair with four safety checks, savings estimation from run history (S1 and S2), and a web UI. v0.5 repair changes: S2 gives non-pull-request runs their own concurrency group, S3 picks the cache from the install command and skips unsafe cases, S5 guards scheduled runs only, S6 is skipped when `push` already has another ref filter, invalid YAML is left unchanged.
+**Status:** release v1.1 (detector rules v0.4, repair v0.9). Release v1.0 (repair v0.8) produced the results of the paper and is archived on Zenodo; v1.1 adds the repair fixes found in the manual review (see *Changes after v1.0* below), the pull-request study script and, for the journal version, the comparison with an earlier detector, extra analyses and the fork experiment. Contents: detector, dataset of 1,000 searched / 817 included repositories, RQ2 detector evaluation, automated repair (four safety checks in the web UI, six correctness checks in the study), savings estimation from run history (S1 and S2), and a web UI.
 
 ## Smell catalogue
 
@@ -49,7 +49,7 @@ python -m workflowtrim owner/repo
 python -m workflowtrim owner/repo --json
 ```
 
-Example output:
+Example output (illustrative; the findings of a live repository change as its workflows change):
 
 ```
 pallets/flask: 5 workflow file(s), 17 finding(s)
@@ -143,6 +143,8 @@ python jss_extra.py              # RQ1 co-occurrence; RQ4 per-repository shares 
 
 `rq2_baseline.py run` runs the original detector instead (install `gha_ci_detector-0.0.3-py3-none-any.whl` from its replication package, doi:10.5281/zenodo.12207164, with the pinned `yamllint==1.35.1 ruamel.yaml==0.18.6`); `score-original` scores its output.
 
+`pr_study.py` prepares the developer study: for the RQ3 repairs that both reviewers judged correct, it checks on the live repository that the file is unchanged and the project is active, regenerates the repair with the current tool (S1 timeout from the run history), and writes one folder per candidate under `pr/` with the repaired file, the diff and the pull-request text; nothing is sent by the script. `pr/tracking.csv` records what happens to each pull request, and `python rq5_score.py` reports acceptance and response rates per smell. The `pr/` folder is not committed.
+
 `fork_study.py` measures the job minutes saved by the S3 (cache) repair in real runs: it forks repositories into your account, adds the original and the repaired workflow as `wt-base.yml` and `wt-fix.yml` (manual trigger only), runs them alternately and compares their job minutes. Steps: `plan`, `setup`, `run`, `report`; it needs a classic `GITHUB_TOKEN` with the `repo` and `workflow` scopes. Delete the forks yourself afterwards.
 
 ## Running the tests
@@ -175,6 +177,9 @@ summarize.py    prevalence tables from the CSVs
 rq2_baseline.py comparison with the detector of Khatami et al. (RQ2)
 jss_extra.py    co-occurrence (RQ1) and savings uncertainty (RQ4)
 fork_study.py   fork experiment: real minutes saved by the S3 repair
+pr_study.py     developer study: prepares repair pull requests from reviewed repairs (nothing is sent)
+rq5_score.py    developer study: acceptance and response rates from pr/tracking.csv
+paper/figures/  scripts that draw the paper's figures and the graphical abstract
 test_rules.py   detector tests
 test_repair.py  repairer tests
 test_savings.py savings estimator tests
@@ -185,17 +190,23 @@ test_rq3_review.py RQ3 review kappa and confidence interval tests
 test_stats.py   Holm correction and Wilson interval tests
 test_rq2_baseline.py transcribed baseline checks
 test_fork_study.py fork experiment (simulated GitHub API)
+test_pr_study.py pull-request preparation (simulated GitHub API)
+test_rq5.py     developer-study scoring
 ```
 
-## Citation
+## Changes after v1.0
 
-**Changes after v1.0 (repair v0.9, not used for the paper's results).** Fixes for the incorrect repairs found in the RQ3 manual review: S3 points `cache-dependency-path` at the lock / requirements file in the directory the install runs in (`working-directory`, `defaults.run.working-directory`, or an earlier `cd dir`), and is skipped when that directory is an expression or a shell variable, when a Gradle action (`gradle/actions/setup-gradle`, `gradle/gradle-build-action`) already caches, and when setup-node has `package-manager-cache: false`; S8 keeps a `retention-days` value that the developers set explicitly and only adds one when it is missing. The detector rules are unchanged (v0.4).
+**Repair v0.9 (release v1.1), not used for the paper's results.** Fixes for the incorrect repairs found in the RQ3 manual review: S3 points `cache-dependency-path` at the lock / requirements file in the directory the install runs in (`working-directory`, `defaults.run.working-directory`, or an earlier `cd dir`), and is skipped when that directory is an expression or a shell variable, when a Gradle action (`gradle/actions/setup-gradle`, `gradle/gradle-build-action`) already caches, and when setup-node has `package-manager-cache: false`; S8 keeps a `retention-days` value that the developers set explicitly and only adds one when it is missing. The detector rules are unchanged (v0.4).
+
+## Citation
 
 Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](CITATION.cff).
 
 ## License
 
 The code is released under the [MIT License](LICENSE). The workflow files in `rq2/files/` and `rq3/files/` and the run histories in `rq4/raw/` were collected from public GitHub repositories and remain under the licenses of those repositories; they are included only so that the study can be reproduced.
+
+One snapshot, `rq3/files/DefinitelyTyped__DefinitelyTyped__CI.yml`, contains a GitHub token string. It is the DefinitelyTyped project's own intentionally public token (the file's comment says so, and it has no permissions on any repository); it is kept because the snapshot is part of the study data and is not a secret of this project.
 
 ## Authors
 

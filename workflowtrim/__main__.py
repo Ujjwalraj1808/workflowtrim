@@ -1,6 +1,9 @@
 """Usage: python -m workflowtrim owner/repo [--json]"""
 import json
 import sys
+
+import requests
+
 from workflowtrim.fetch import fetch_workflows
 from workflowtrim.rules import detect
 
@@ -12,7 +15,14 @@ def main():
     repo = sys.argv[1]
     as_json = "--json" in sys.argv
 
-    files = fetch_workflows(repo)
+    try:
+        files = fetch_workflows(repo)
+    except requests.HTTPError as e:
+        status = e.response.status_code if e.response is not None else "?"
+        hint = " (set GITHUB_TOKEN, see README)" if status in (401, 403) else ""
+        raise SystemExit(f"GitHub API error {status} for {repo}{hint}")
+    except requests.RequestException as e:
+        raise SystemExit(f"Network error while contacting the GitHub API: {e}")
     if not files:
         print(f"{repo}: no workflow files found")
         return
