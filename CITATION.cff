@@ -12,9 +12,9 @@ authors:
   - family-names: Raj
     given-names: Rishav
     affiliation: "School of Computer Applications and Technology, Galgotias University"
-version: "v1.0"
-date-released: "2026-10-16"
-doi: "10.5281/zenodo.23417010"
+version: "v1.2"
+date-released: "2026-10-21"
+doi: "10.5281/zenodo.23517075"
 repository-code: "https://github.com/Ujjwalraj1808/workflowtrim"
 license: MIT
 keywords:
@@ -23,3 +23,10 @@ keywords:
   - configuration smells
   - resource waste
   - automated repair
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.23417009"
+    description: "Concept DOI (all versions)"
+  - type: doi
+    value: "10.5281/zenodo.23417010"
+    description: "Version v1.0, which produced the results of the paper"

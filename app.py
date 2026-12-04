@@ -7,7 +7,7 @@ from datetime import date
 import pandas as pd
 import requests
 import streamlit as st
-from workflowtrim.fetch import API, _headers, fetch_workflows
+from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.repair import check, diff, repair
 from workflowtrim.rules import detect
 from workflowtrim.savings import estimate
@@ -64,6 +64,9 @@ st.caption("Find resource-waste smells in a repository's GitHub Actions workflow
 
 repo = st.text_input("GitHub repository (owner/name)", value="fastify/fastify")
 if st.button("Analyze", type="primary") and repo.strip():
+    if not valid_repo(repo.strip()):
+        st.error("Enter the repository as owner/name, for example fastify/fastify.")
+        st.stop()
     with st.spinner(f"Fetching workflows of {repo}..."):
         files, df, branch = analyze(repo.strip())
 

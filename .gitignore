@@ -4,3 +4,5 @@ rq3/progress.jsonl
 *.zip
 pr/
 fork/
+validation/
+experiments_v05/**/__pycache__/

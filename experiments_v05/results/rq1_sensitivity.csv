@@ -1,0 +1,32 @@
+,published (auto + overrides),automatic-only (overridden repos removed)
+repositories,817,756
+workflow_files,8945,8130
+parseable_files,8941,8126
+findings,28246,25436
+repos_with_smell,815,754
+repos_with_smell_pct,99.8,99.7
+files_with_smell_pct,92.3,92.2
+S1_repo_pct,94.9,94.7
+S1_ci,"[93.1, 96.2]","[92.9, 96.1]"
+S1_file_pct,73.9,73.2
+S2_repo_pct,73.7,73.1
+S2_ci,"[70.6, 76.6]","[69.9, 76.2]"
+S2_file_pct,22.1,21.1
+S3_repo_pct,75.9,75.1
+S3_ci,"[72.8, 78.7]","[71.9, 78.1]"
+S3_file_pct,31.6,30.9
+S4_repo_pct,93.0,92.6
+S4_ci,"[91.1, 94.6]","[90.5, 94.3]"
+S4_file_pct,34.8,35.2
+S5_repo_pct,54.5,54.5
+S5_ci,"[51.0, 57.9]","[50.9, 58.0]"
+S5_file_pct,14.8,15.3
+S6_repo_pct,17.0,16.4
+S6_ci,"[14.6, 19.7]","[13.9, 19.2]"
+S6_file_pct,4.3,4.4
+S7_repo_pct,54.6,54.0
+S7_ci,"[51.2, 58.0]","[50.4, 57.5]"
+S7_file_pct,15.4,15.6
+S8_repo_pct,45.8,45.0
+S8_ci,"[42.4, 49.2]","[41.5, 48.5]"
+S8_file_pct,10.1,10.1

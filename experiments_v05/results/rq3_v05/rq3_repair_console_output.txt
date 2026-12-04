@@ -1,0 +1,63 @@
+  0 files done earlier, 9128 to go
+  500/9128 files
+  1000/9128 files
+  1500/9128 files
+  2000/9128 files
+  2500/9128 files
+  3000/9128 files
+  3500/9128 files
+  4000/9128 files
+  4500/9128 files
+  5000/9128 files
+  5500/9128 files
+  6000/9128 files
+  6500/9128 files
+  7000/9128 files
+  7500/9128 files
+  8000/9128 files
+  8500/9128 files
+  9000/9128 files
+
+RQ3 snapshot: 817 repos, 9128 workflow files (3 unparseable), 24533 findings
+
+Table 6 - Repair coverage (findings)
+  Smell   findings  repaired  skipped  repaired %
+  S1         11974     11969        5      100.0%
+  S2          1975      1912       63       96.8%
+  S3          2277       563     1714       24.7%
+  S5          1345      1216      129       90.4%
+  S6           353       321       32       90.9%
+  S8          2143      1927      216       89.9%
+  S4          2539                    detect-only
+  S7          1927                    detect-only
+
+  Skipped findings by reason:
+    S1      4  file rejected by the YAML round-trip parser (e.g. duplicate keys)
+    S1      1  other
+    S2      1  file rejected by the YAML round-trip parser (e.g. duplicate keys)
+    S2     62  other
+    S3      3  a Gradle action (setup-gradle / gradle-build-action) already caches
+    S3     16  cache input set explicitly
+    S3    710  dependencies installed without a setup action (needs actions/cache)
+    S3    893  install command does not imply a lock / requirements file (e.g. npm install)
+    S3     41  install runs in a directory that is not a literal path (expression or variable)
+    S3     44  job installs no dependencies (setup action only: likely a detector false positive)
+    S3      2  package-manager-cache: false set explicitly
+    S3      5  pip requirements path is not a literal file path (variable or command substitution)
+    S5    129  every job already has an if condition
+    S6     32  push already has branches-ignore / tags / tags-ignore
+    S8      2  file rejected by the YAML round-trip parser (e.g. duplicate keys)
+    S8    214  retention-days set explicitly by the developers
+
+Table 7 - Repair correctness (automatic checks, share of repaired files)
+  Scope    files          parses  smells_removed  steps_unchange  no_new_actionl  idempotent  no new smell  only repair lines
+  S1        6672          100.0%          100.0%          100.0%          100.0%                                        99.4%
+  S2        1912          100.0%          100.0%          100.0%          100.0%                                        99.3%
+  S3         446          100.0%          100.0%          100.0%          100.0%                                        98.0%
+  S5        1216          100.0%          100.0%          100.0%          100.0%                                        99.7%
+  S6         321          100.0%          100.0%          100.0%          100.0%                                        99.7%
+  S8         831          100.0%          100.0%          100.0%          100.0%                                        98.7%
+  all       7582          100.0%          100.0%          100.0%          100.0%      100.0%        100.0%              99.0%
+
+  Repairs failing a check: 0
+  Manual review sample: 60 repairs -> rq3/review.xlsx (protocol: rq3/REVIEW.md)

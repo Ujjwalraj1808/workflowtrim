@@ -64,7 +64,6 @@ def main():
     names = [r["repo"] for r in repos]
     stratum = {r["repo"]: r["stratum"] for r in repos}
     parseable = np.array([int(r["n_workflows"]) - int(r["n_unparseable"]) for r in repos])
-    idx = {n: i for i, n in enumerate(names)}
     files = {s: defaultdict(set) for s in SMELLS}
     for f in findings:
         files[f["smell"]][f["repo"]].add(f["file"])

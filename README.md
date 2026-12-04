@@ -4,7 +4,7 @@ Automated detection, repair and savings measurement of resource-waste smells in 
 
 WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repository and checks them against a catalogue of eight resource-waste smells: configuration patterns that are valid and functional but cause compute minutes to be consumed without contributing to the workflow's purpose.
 
-**Status:** release v1.1 (detector rules v0.4, repair v0.9). Release v1.0 (repair v0.8) produced the results of the paper and is archived on Zenodo; v1.1 adds the repair fixes found in the manual review (see *Changes after v1.0* below), the pull-request study script and, for the journal version, the comparison with an earlier detector, extra analyses and the fork experiment. Contents: detector, dataset of 1,000 searched / 817 included repositories, RQ2 detector evaluation, automated repair (four safety checks in the web UI, six correctness checks in the study), savings estimation from run history (S1 and S2), and a web UI.
+**Status:** release v1.2 (published 21 Oct 2026; detector rules v0.4, repair v0.9; v1.1 introduced repair v0.9, v1.2 added the journal-version scripts). Release v1.0 (repair v0.8) produced the results of the paper and is archived on Zenodo; v1.1 adds the repair fixes found in the manual review (see *Changes after v1.0* below), the pull-request study script and, for the journal version, the comparison with an earlier detector, extra analyses and the fork experiment. Contents: detector, dataset of 1,000 searched / 817 included repositories, RQ2 detector evaluation, automated repair (four safety checks in the web UI, six correctness checks in the study), savings estimation from run history (S1 and S2), and a web UI. **Development branch `improvement/v1.3-detector-repair-validation` (not a release):** detector rules v0.5 and repair v0.10, the savings estimator with a job-conclusion split, the independent-validation package and the new experiment scripts (see "Version 1.3 development" below). All published paper numbers of the first version still come from v1.0.
 
 ## Smell catalogue
 
@@ -153,6 +153,10 @@ python jss_extra.py              # RQ1 co-occurrence; RQ4 per-repository shares 
 python -m pytest -q
 ```
 
+Test counts are the number of pytest test cases collected and passed (parametrised tests count once per case). Running the suite of each tagged release gives 65 (v1.0), 73 (v1.1) and 82 (v1.2). This audited working copy (`WorkflowTrim_Updated`) has 86: v1.2 plus the tests of the audit fixes (`test_fetch_input.py`, `test_rq5_missing_file.py`, `test_check_s8_kept_retention.py`, see `documentation/CHANGELOG.md`). All pass on Python 3.12.10; `actionlint` must be on the PATH (installed by `requirements.txt`). Run all scripts from the project root; they open `repos.csv`, `rq2/`, `rq3/` and `rq4/` by relative path.
+
+Audit scripts of this copy (`final_audit/scripts/`, run from the root; results in `final_audit/logs/`): `validate_results.py` (recomputes every reported metric), `check_consistency.py` (manuscripts/reports/README against each other), `verify_report_toc.py` and `check_docx_pdf_consistency.py` (reports), `verify_references.py` (online check of every bibliography entry), `check_project_integrity.py` (dependencies, datasets, paths), `check_streamlit.py` (UI with a simulated API), `compare_rq3_rerun.py` (RQ3 re-run against the published results), `build_reports.py` (rebuilds the report DOCX/PDF; needs Microsoft Word).
+
 ## Project structure
 
 ```
@@ -198,7 +202,23 @@ test_rq5.py     developer-study scoring
 
 **Repair v0.9 (release v1.1), not used for the paper's results.** Fixes for the incorrect repairs found in the RQ3 manual review: S3 points `cache-dependency-path` at the lock / requirements file in the directory the install runs in (`working-directory`, `defaults.run.working-directory`, or an earlier `cd dir`), and is skipped when that directory is an expression or a shell variable, when a Gradle action (`gradle/actions/setup-gradle`, `gradle/gradle-build-action`) already caches, and when setup-node has `package-manager-cache: false`; S8 keeps a `retention-days` value that the developers set explicitly and only adds one when it is missing. The detector rules are unchanged (v0.4).
 
+## Version 1.3 development (detector v0.5, repair v0.10)
+
+Not released and not archived on Zenodo. Everything below is on the development branch; the numbers of the first paper version (v1.0) are unchanged and kept in `rq2/`, `rq3/`, `rq4/`.
+
+**Detector v0.5** (`workflowtrim/rules.py`, changes explained in the module docstring): S3 only when the job installs or builds something a cache speeds up (not `setup-go` v4+, not an explicit `cache` input, not when a Gradle action caches); S4 only for workflows that build/test/lint and are not release, deploy, security-scan or housekeeping workflows, tag-only `push` is exempt; S6 ignores tag-only `push`; a new **advisory** finding class (message starts with `advisory:`; `rules.is_advisory`) for explicit `cancel-in-progress: false` (S2), S4 with unclear purpose and explicit S8 retention above 30 days. Advisory findings are never repaired.
+
+**Repair v0.10** (`workflowtrim/repair.py`): S2 keeps an explicit `cancel-in-progress: false` and is skipped when a comment mentions concurrency or cancelled runs; S8 is skipped when a job that `needs` the uploading job declares an `environment`; if the round-trip editor would change a job, step or command, repairs are applied one smell at a time and only those that keep the steps are kept; `check()` no longer counts a deliberately kept long retention as a remaining smell.
+
+**Savings estimator** (`workflowtrim/savings.py`): `estimate_from_runs` additionally returns `by_conclusion` (jobs and minutes by job conclusion, with `cancelled_at_limit` for jobs that ran to the 360-minute limit, which is how GitHub reports a timeout), `S1_success_over`, and accepts `timeouts=` (hold-out) and `s1_job_filter=`.
+
+**New experiments** (`experiments_v05/`; results in `experiments_v05/results/`, logs in `experiments_v05/logs/`; old results untouched): `rq1_sensitivity.py`, `rq2_v05_diagnostic.py` (post-hoc, development data, not an accuracy estimate), `rq4_split_holdout.py`, `rq3_v05_compare.py`; RQ3 was re-run with `RQ3_SEED=2028 RQ3_REVIEW_PER_SMELL=10 python rq3_repair.py` in a scratch copy (see EXPERIMENT_REPRODUCIBILITY.md).
+
+**Independent validation** (`experiments_v05/build_validation_package.py`, `build_repair_review_package.py`, `analyze_independent_validation.py`, `agreement.py`): builds the package for a rater who is not an author. The generated `validation/` folder is git-ignored (it contains a private answer key). No independent labels exist yet; see HUMAN_ACTION_REQUIRED.md.
+
 ## Citation
+
+Archived releases on Zenodo: v1.0 [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010) (16 Oct 2026), v1.1 [10.5281/zenodo.23422658](https://doi.org/10.5281/zenodo.23422658) (16 Oct 2026) and v1.2 [10.5281/zenodo.23517075](https://doi.org/10.5281/zenodo.23517075) (21 Oct 2026, latest; verified in the DataCite and GitHub release records on 1 Dec 2026). The audited working copy is not a release.
 
 Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](CITATION.cff).
 

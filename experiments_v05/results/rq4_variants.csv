@@ -1,0 +1,9 @@
+variant,repos,job_minutes,waste_minutes,pooled_pct,pooled_ci95,mean_repo_pct,mean_repo_ci95,repos_with_waste
+"A published (S1: failure+cancelled+timed_out, S2)",20,84824.1,953.7,1.12,"[0.12, 7.82]",3.2,"[0.22, 7.57]",7
+"B S1 hang-like only (failure, timed_out, cancelled at the 360-min limit) + S2",20,84824.1,612.1,0.72,"[0.04, 5.44]",2.03,"[0.05, 5.58]",6
+C S1 failure+timed_out only (no cancelled job) + S2,20,84824.1,612.1,0.72,"[0.04, 5.44]",2.03,"[0.05, 5.58]",6
+D S2 only (no S1),20,84824.1,537.1,0.63,"[0.01, 5.19]",1.92,"[0.02, 5.47]",5
+"E hold-out evaluation half, timeout fitted on the same half (in-sample)",20,72542.6,723.7,1.0,"[0.02, 13.09]",4.21,"[0.03, 10.68]",4
+"F hold-out: timeout from the first half, evaluated on the second half",20,72542.6,723.7,1.0,"[0.02, 13.09]",4.21,"[0.03, 10.68]",4
+"G hold-out as F, S1 hang-like jobs only (failure, timed_out, cancelled at the limit)",20,72542.6,383.1,0.53,"[0.0, 8.64]",2.49,"[0.0, 7.38]",3
+"H second half, S2 only",20,72542.6,383.1,0.53,"[0.0, 8.64]",2.49,"[0.0, 7.38]",3

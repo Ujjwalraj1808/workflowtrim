@@ -27,7 +27,7 @@ from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.util import load_yaml_guess_indent
 
-from workflowtrim.rules import SETUP_ACTIONS, cancels, detect
+from workflowtrim.rules import SETUP_ACTIONS, cancels, detect, explicit_no_cancel
 
 RETENTION_DAYS = 7
 CANCEL_PR_ONLY = "${{ github.event_name == 'pull_request' }}"
@@ -153,8 +153,8 @@ def s2(wf, repo, branch):
     if "pull_request" not in events:
         return []
     c = wf.get("concurrency")
-    if cancels(c):
-        return []
+    if cancels(c) or explicit_no_cancel(c):
+        return []                          # an explicit `cancel-in-progress: false` is a decision: keep it
     if isinstance(c, dict):
         c["cancel-in-progress"] = CANCEL_PR_ONLY
         return [("S2", "workflow")]
@@ -298,9 +298,22 @@ def s6(wf, repo, branch):
     return [("S6", "on.push")]
 
 
+def _approval_gated(wf, name):
+    """True when a job that `needs` job `name` declares an `environment` (deployments may wait for approval,
+    so artifacts of `name` can be needed after the default period of a run)."""
+    for other in _jobs(wf).values():
+        needs = other.get("needs")
+        needs = [needs] if isinstance(needs, str) else (needs or [])
+        if name in needs and other.get("environment"):
+            return True
+    return False
+
+
 def s8(wf, repo, branch):
     out = []
     for name, job in _jobs(wf).items():
+        if _approval_gated(wf, name):
+            continue
         for s in _steps(job):
             if not str(s.get("uses", "")).startswith("actions/upload-artifact"):
                 continue
@@ -318,10 +331,40 @@ def s8(wf, repo, branch):
 REPAIRS = [s2, s3, s5, s6, s8]   # s1 needs a timeout, see repair()
 
 
+REPAIR_VERSION = "0.10"
+COMMENT_ABOUT_CANCEL = re.compile(r"#.*\b(concurrency|cancel-in-progress|cancelled runs|canceled runs)\b", re.I)
+
+
 def repair(text, repo=None, default_branch=None, timeout=None, smells=None):
     """Apply all repairs, or only those in `smells` (e.g. {"S3"}). Returns (fixed_text, applied).
     S1 needs timeout (minutes, from run history), S5 needs repo, S6 needs default_branch.
-    Files that are not valid YAML are returned unchanged (the detector skips them too)."""
+    Files that are not valid YAML are returned unchanged (the detector skips them too).
+
+    Safety net (v0.10): the repaired file must keep the same jobs, steps, actions and commands. If the
+    round-trip editor changes them (it once moved a comment into a literal `run` block), the repairs are
+    applied one smell at a time and only those that keep the steps are kept. An S2 repair is skipped when a
+    comment in the file mentions concurrency or cancelled runs (developers explain deliberate omissions there)."""
+    fixed, applied = _repair_once(text, repo, default_branch, timeout, smells)
+    if not applied or _same_steps(text, fixed):
+        return fixed, applied
+    cur, kept = text, []
+    for sid in ("S1", "S2", "S3", "S5", "S6", "S8"):
+        if smells is not None and sid not in smells:
+            continue
+        t2, ap = _repair_once(cur, repo, default_branch, timeout, {sid})
+        if ap and _same_steps(text, t2):
+            cur, kept = t2, kept + ap
+    return cur, kept
+
+
+def _same_steps(original, fixed):
+    try:
+        return _skeleton(original) == _skeleton(fixed)
+    except (pyyaml.YAMLError, AttributeError, TypeError):
+        return False
+
+
+def _repair_once(text, repo=None, default_branch=None, timeout=None, smells=None):
     try:
         y = _yaml(text)
         wf = y.load(text)
@@ -332,6 +375,8 @@ def repair(text, repo=None, default_branch=None, timeout=None, smells=None):
     applied = s1(wf, timeout) if timeout and (smells is None or "S1" in smells) else []
     for fix in REPAIRS:
         if smells is not None and fix.__name__.upper() not in smells:
+            continue
+        if fix is s2 and COMMENT_ABOUT_CANCEL.search(text):
             continue
         applied.extend(fix(wf, repo, default_branch))
     if not applied:
@@ -447,7 +492,10 @@ def check(original, fixed, applied):
         parses = False
     # compare per location: a smell left in a job that was not repaired (skipped as unsafe) does not
     # count against the repairs that were made. S2 / S5 are reported for the whole workflow.
-    remaining = {(s, loc) for s, loc, _ in detect(fixed)} if parses else set()
+    # S8: an explicit retention-days above 30 is kept on purpose by the repair (v0.9), so only the
+    # "without retention-days" findings count as remaining waste
+    remaining = {(s, loc) for s, loc, msg in detect(fixed)
+                 if not (s == "S8" and "without retention-days" not in msg)} if parses else set()
     still_there = [(s, loc) for s, loc in applied if (s, loc) in remaining or (s, "workflow") in remaining]
     return {
         "parses": parses,

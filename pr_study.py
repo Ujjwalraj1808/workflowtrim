@@ -141,8 +141,6 @@ def main():
         raise SystemExit("Set GITHUB_TOKEN to a GitHub personal access token (read-only is enough).")
     with open(os.path.join("rq3", "review_resolved.csv"), newline="", encoding="utf-8") as f:
         reviewed = [r for r in csv.DictReader(f) if r["label"] == "correct"]
-    with open(os.path.join("rq3", "snapshot.csv"), newline="", encoding="utf-8") as f:
-        snapshot = {r["repo"]: r for r in csv.DictReader(f)}
     random.Random(SEED).shuffle(reviewed)
     os.makedirs(OUT, exist_ok=True)
     rows, used_repos, per_smell = [], set(), {}

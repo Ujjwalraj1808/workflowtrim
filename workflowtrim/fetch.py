@@ -1,9 +1,16 @@
 """Download all workflow YAML files of a GitHub repository using the REST API."""
 import os
+import re
 import time
 import requests
 
 API = "https://api.github.com"
+REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
+
+def valid_repo(repo):
+    """True for an `owner/name` GitHub repository string (no path tricks, no query strings)."""
+    return bool(REPO_PATTERN.fullmatch(repo or "")) and ".." not in repo
 
 
 def _headers():
