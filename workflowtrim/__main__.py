@@ -1,46 +1,143 @@
-"""Usage: python -m workflowtrim owner/repo [--json]"""
+"""WorkflowTrim command line.
+
+Scan a GitHub repository (detect only):
+    python -m workflowtrim owner/repo [--json]
+
+Scan one or more local workflow files, optionally preview the repair (the original is never changed):
+    python -m workflowtrim --file ci.yml [--file other.yml] [--repair] [--write]
+                           [--target-repo owner/name] [--branch main] [--timeout 15] [--json]
+
+--target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
+your own run history) repairs; without them those repairs are not made. --write saves <name>.repaired.yml next to
+the original and implies --repair. Exit code: 0 on success, 1 on usage or input errors, 2 when a repair
+fails one of its safety checks.
+"""
+import argparse
 import json
+import os
 import sys
 
 import requests
 
-from workflowtrim.fetch import fetch_workflows
-from workflowtrim.rules import detect
+from workflowtrim.fetch import fetch_workflows, valid_repo
+from workflowtrim.rules import detect, is_advisory
 
 
-def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        sys.exit(1)
-    repo = sys.argv[1]
-    as_json = "--json" in sys.argv
+def _build_parser():
+    ap = argparse.ArgumentParser(prog="python -m workflowtrim", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("repo", nargs="?", help="GitHub repository as owner/name (needs network; GITHUB_TOKEN recommended)")
+    ap.add_argument("--file", "-f", action="append", default=[], metavar="PATH", help="local workflow file (repeatable)")
+    ap.add_argument("--json", action="store_true", help="print findings as JSON")
+    ap.add_argument("--repair", action="store_true", help="preview the automatic repair of local files (diff + checks)")
+    ap.add_argument("--write", action="store_true", help="save <name>.repaired.yml next to each repaired local file")
+    ap.add_argument("--timeout", type=int, help="minutes for the S1 repair (from your own run history)")
+    ap.add_argument("--branch", help="default branch name, enables the S6 repair")
+    ap.add_argument("--target-repo", dest="target_repo", metavar="OWNER/NAME",
+                    help="repository the local file belongs to, enables the S5 repair")
+    return ap
 
+
+def _read_local(path):
+    """Text of a local workflow file; utf-8-sig drops the BOM that PowerShell's `-Encoding UTF8` writes."""
+    with open(path, encoding="utf-8-sig") as fh:
+        return fh.read()
+
+
+def _scan(name, text, repo):
+    return [{"repo": repo, "file": name, "smell": s, "location": loc, "message": msg, "advisory": is_advisory(msg)}
+            for s, loc, msg in detect(text)]
+
+
+def _print_findings(results, header):
+    print(header + "\n")
+    for r in results:
+        print(f"{r['smell']}  {r['file']:<28} {r['location']:<20} {r['message']}")
+
+
+def _run_remote(args):
+    repo = args.repo
+    if not valid_repo(repo):
+        raise SystemExit(f"'{repo}' is not an owner/name repository (letters, digits, '-', '_' and '.' only)")
     try:
         files = fetch_workflows(repo)
     except requests.HTTPError as e:
         status = e.response.status_code if e.response is not None else "?"
         hint = " (set GITHUB_TOKEN, see README)" if status in (401, 403) else ""
-        raise SystemExit(f"GitHub API error {status} for {repo}{hint}")
+        raise SystemExit(f"GitHub API error {status} for {repo}{hint}") from e
     except requests.RequestException as e:
-        raise SystemExit(f"Network error while contacting the GitHub API: {e}")
+        raise SystemExit(f"Network error while contacting the GitHub API: {e}") from e
     if not files:
         print(f"{repo}: no workflow files found")
-        return
-
-    results = []
-    for name, text in files:
-        for smell, location, message in detect(text):
-            results.append({"repo": repo, "file": name, "smell": smell,
-                            "location": location, "message": message})
-
-    if as_json:
+        return 0
+    results = [r for name, text in files for r in _scan(name, text, repo)]
+    if args.json:
         print(json.dumps(results, indent=2))
-        return
+    else:
+        _print_findings(results, f"{repo}: {len(files)} workflow file(s), {len(results)} finding(s)")
+    return 0
 
-    print(f"{repo}: {len(files)} workflow file(s), {len(results)} finding(s)\n")
-    for r in results:
-        print(f"{r['smell']}  {r['file']:<28} {r['location']:<20} {r['message']}")
+
+def _run_local(args):
+    from workflowtrim.repair import check, diff, repair  # imported late: needs ruamel.yaml and actionlint
+    failed_checks = False
+    all_results = []
+    if args.target_repo and not valid_repo(args.target_repo):
+        raise SystemExit(f"'{args.target_repo}' is not an owner/name repository")
+    if args.timeout is not None and args.timeout < 1:
+        raise SystemExit("--timeout must be a positive number of minutes")
+    for path in args.file:
+        try:
+            text = _read_local(path)
+        except (OSError, UnicodeDecodeError) as e:
+            raise SystemExit(f"cannot read '{path}': {e}") from e
+        results = _scan(path, text, args.target_repo)
+        all_results.extend(results)
+        if not args.json:
+            _print_findings(results, f"{path}: {len(results)} finding(s)")
+        if not (args.repair or args.write):
+            continue
+        fixed, applied = repair(text, repo=args.target_repo, default_branch=args.branch, timeout=args.timeout)
+        if not applied:
+            if not args.json:
+                print("\nNo automatic repair is proposed for this file.\n")
+            continue
+        checks = check(text, fixed, applied)
+        if not args.json:
+            print("\nRepairs:", ", ".join(f"{s} ({loc})" for s, loc in applied))
+            print("Checks :", "  ".join(f"{'OK  ' if v else 'FAIL '}{k}" for k, v in checks.items()))
+            print("\n" + diff(text, fixed, os.path.basename(path)))
+        if not all(checks.values()):
+            failed_checks = True
+            print("A safety check failed: do NOT use this repair; fix the file by hand.", file=sys.stderr)
+            continue
+        if args.write:
+            root, ext = os.path.splitext(path)
+            out = f"{root}.repaired{ext or '.yml'}"
+            with open(out, "w", encoding="utf-8", newline="") as fh:
+                fh.write(fixed)
+            print(f"Saved: {out}  (the original file is unchanged)", file=sys.stderr if args.json else sys.stdout)
+        elif not args.json:
+            print("Preview only. Add --write to save the repaired file next to the original.\n")
+    if args.json:
+        print(json.dumps(all_results, indent=2))
+    return 2 if failed_checks else 0
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):                 # the Windows console is often cp1252
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap = _build_parser()
+    args = ap.parse_args(argv)
+    if args.repo and args.file:
+        ap.error("give either a GitHub repository or --file, not both")
+    if not args.repo and not args.file:
+        print(__doc__)
+        return 1
+    if args.repo and (args.repair or args.write):
+        ap.error("--repair / --write work on local files (--file); the repository scan is detect-only")
+    return _run_remote(args) if args.repo else _run_local(args)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

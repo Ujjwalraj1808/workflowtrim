@@ -12,22 +12,29 @@ Repairs that cannot be made safely from the workflow file alone are skipped and 
 reported: S3 when the job's install command does not show which cache fits, or `cache:` is set
 explicitly; S6 when `push` already has a branches-ignore / tags / tags-ignore filter; S8 when
 `retention-days` is set explicitly (the developers chose that period).
+v0.12 (auditor findings, Dec 2026): S2 is skipped when an existing concurrency group is shared by all pull
+requests (no ref / PR number in it); S3 is skipped when no checkout before the setup action provides the lock
+file, or when the job redirects the package manager's cache directory itself; S5 also guards jobs that have
+their own `if:` (combined with it); CRLF files keep their line endings.
 """
 import difflib
 import functools
 import io
 import json
+import os
 import posixpath
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
+import sys
 
 import yaml as pyyaml
 from ruamel.yaml import YAML, YAMLError
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.util import load_yaml_guess_indent
 
-from workflowtrim.rules import SETUP_ACTIONS, cancels, detect
+from workflowtrim.fetch import valid_repo
+from workflowtrim.rules import SETUP_ACTIONS, cancels, detect, explicit_no_cancel
 
 RETENTION_DAYS = 7
 CANCEL_PR_ONLY = "${{ github.event_name == 'pull_request' }}"
@@ -104,12 +111,25 @@ def _yaml(text):
 
 
 def _jobs(wf):
-    jobs = wf.get("jobs") or {}
+    jobs = wf.get("jobs")
+    if not isinstance(jobs, dict):
+        return {}
     return {n: j for n, j in jobs.items() if isinstance(j, dict) and "uses" not in j}
 
 
 def _steps(job):
     return [s for s in (job.get("steps") or []) if isinstance(s, dict)]
+
+
+def _events(on):
+    """Names of the trigger events of an `on:` value in any form (str, list, mapping); malformed shapes give []."""
+    if isinstance(on, dict):
+        return list(on.keys())
+    if isinstance(on, str):
+        return [on]
+    if isinstance(on, list):
+        return [e for e in on if isinstance(e, str)]
+    return []
 
 
 def _on_map(wf):
@@ -118,7 +138,7 @@ def _on_map(wf):
     if isinstance(on, dict):
         return on
     m = CommentedMap()
-    for ev in ([on] if isinstance(on, str) else (on or [])):
+    for ev in _events(on):
         m[ev] = None
     wf["on"] = m
     return m
@@ -146,14 +166,32 @@ def s1(wf, timeout):
     return out
 
 
+PER_PR_GROUP = re.compile(r"github\.(ref|ref_name|head_ref|run_id|run_number|sha)\b|github\.event\.(number|pull_request)\b")
+
+
+def _group_per_pr(group):
+    """True when a concurrency group separates pull requests (it contains the ref, head ref, PR number, ...)."""
+    return bool(PER_PR_GROUP.search(str(group or "")))
+
+
 def s2(wf, repo, branch):
     """Cancel superseded runs for pull_request events only; push runs (deploys, releases) keep running."""
     on = wf.get("on")
-    events = on.keys() if isinstance(on, dict) else ([on] if isinstance(on, str) else on or [])
+    events = _events(on)
     if "pull_request" not in events:
         return []
     c = wf.get("concurrency")
-    if cancels(c):
+    if cancels(c) or explicit_no_cancel(c):
+        return []                          # an explicit `cancel-in-progress: false` is a decision: keep it
+    jobs = list(_jobs(wf).values())
+    if jobs and all(cancels(j.get("concurrency")) for j in jobs):
+        return []                          # every job already cancels (the detector reports no S2 either)
+    if any(explicit_no_cancel(j.get("concurrency")) for j in jobs):
+        return []                          # a job (e.g. a deployment) opted out of cancellation: keep it (v1.3)
+    if c is not None and not _group_per_pr(c.get("group") if isinstance(c, dict) else c):
+        # v0.12: an existing group without a per-ref part (e.g. `group: ci`, `concurrency: deploy-prod`) is
+        # shared by all pull requests (and maybe by deployments); cancelling in it would let one PR cancel
+        # another PR's run, so the repair is skipped and the finding stays reported
         return []
     if isinstance(c, dict):
         c["cancel-in-progress"] = CANCEL_PR_ONLY
@@ -229,12 +267,44 @@ def _cache_input(action, lines, earlier_uses, with_=None):
     return None
 
 
+CACHE_DIR_VARS = {"actions/setup-node": ("npm_config_cache", "YARN_CACHE_FOLDER", "PNPM_STORE_DIR"),
+                  "actions/setup-python": ("PIP_CACHE_DIR",),
+                  "actions/setup-go": ("GOMODCACHE", "GOCACHE"),
+                  "actions/setup-java": ("MAVEN_OPTS", "GRADLE_USER_HOME")}
+
+
+def _cache_redirected(wf, job, action):
+    """True when the workflow or job sets the package manager's cache directory itself (for example a signed
+    release build that wants fresh caches): a setup-action cache of the default directory would not be used."""
+    names = CACHE_DIR_VARS.get(action, ())
+    text = repr(wf.get("env")) + repr(job) if names else ""
+    if action == "actions/setup-java":
+        return "maven.repo.local" in text or "GRADLE_USER_HOME" in text
+    return any(n.lower() in text.lower() for n in names)
+
+
+def _checked_out_before(earlier_steps, dependency_path, anywhere=False):
+    """True when an actions/checkout step before the setup action puts the repository where the lock / requirements
+    file is looked up: the root (no `path:`) or the directory that `dependency_path` lies in. anywhere: the action
+    searches the whole workspace (setup-java hashes **/pom.xml or **/*.gradle*), so any checkout will do."""
+    target = posixpath.normpath(dependency_path) if dependency_path else ""
+    for s in earlier_steps:
+        if not str(s.get("uses", "")).startswith("actions/checkout"):
+            continue
+        if anywhere:
+            return True
+        p = _norm_dir((s.get("with") if isinstance(s.get("with"), dict) else {}).get("path"))
+        if p == "" or (p is not None and target and (target == p or target.startswith(p + "/"))):
+            return True
+    return False
+
+
 def s3(wf, repo, branch):
     out = []
     for name, job in _jobs(wf).items():
         steps = _steps(job)
         if any(str(s.get("uses", "")).startswith("actions/cache") or
-               (str(s.get("uses", "")).startswith(SETUP_ACTIONS) and (s.get("with") or {}).get("cache"))
+               (str(s.get("uses", "")).startswith(SETUP_ACTIONS) and (s.get("with") if isinstance(s.get("with"), dict) else {}).get("cache"))
                for s in steps):
             continue
         lines = run_lines(wf, job, steps)
@@ -244,14 +314,20 @@ def s3(wf, repo, branch):
         for i, s in enumerate(steps):
             uses = str(s.get("uses", ""))
             action = next((a for a in SETUP_ACTIONS if uses.startswith(a)), None)
+            if s.get("with") is not None and not isinstance(s.get("with"), dict):
+                continue   # malformed `with:` (not a mapping): leave it alone
             if not action or (isinstance(s.get("with"), dict) and "cache" in s["with"]):
                 continue   # not a setup action, or cache set explicitly (e.g. `cache: false`): respect it
             if action == "actions/setup-java" and gradle_cached and not any(re.search(r"(^|[\s/])mvnw?\b", c) for _, c in lines):
                 continue   # a Gradle action in the job already manages the Gradle cache
+            if _cache_redirected(wf, job, action):
+                continue   # the job points the package manager at its own cache directory on purpose (v0.12)
             choice = _cache_input(action, lines, all_uses[:i], s.get("with"))
             if choice is None:
                 continue
             cache, dependency_path = choice
+            if not _checked_out_before(steps[:i], dependency_path, anywhere=action == "actions/setup-java"):
+                continue   # the setup action would look for the lock file before the sources exist (v0.12)
             if not isinstance(s.get("with"), dict):
                 s["with"] = CommentedMap()
             s["with"]["cache"] = cache
@@ -265,24 +341,33 @@ def s3(wf, repo, branch):
 
 def s5(wf, repo, branch):
     on = wf.get("on")
-    events = on.keys() if isinstance(on, dict) else ([on] if isinstance(on, str) else on or [])
-    if "schedule" not in events or not repo:
+    events = _events(on)
+    if "schedule" not in events or not valid_repo(repo):   # repo ends up inside an `if:` expression: validated
         return []
     jobs = _jobs(wf)
     if not jobs or any("github.repository" in str(j.get("if", "")) for j in jobs.values()):
         return []
+    guard = f"github.event_name != 'schedule' || github.repository == '{repo}'"
     out = []
     for name, job in jobs.items():
         if "if" not in job:
             # only scheduled runs are stopped in forks; push / pull_request runs in forks keep running
-            _insert_after(job, "runs-on", "if", f"github.event_name != 'schedule' || github.repository == '{repo}'")
+            _insert_after(job, "runs-on", "if", guard)
+            out.append(("S5", name))
+        elif isinstance(job["if"], str) and job["if"].strip():
+            # v0.12: a job with its own condition is guarded too (before, it was left running in forks);
+            # the developers' condition is kept unchanged and combined with the guard
+            old = job["if"].strip()
+            m = re.fullmatch(r"\$\{\{(.*)\}\}", old, re.S)
+            old = m.group(1).strip() if m else old
+            job["if"] = f"({old}) && ({guard})"
             out.append(("S5", name))
     return out
 
 
 def s6(wf, repo, branch):
     on = wf.get("on")
-    events = on.keys() if isinstance(on, dict) else ([on] if isinstance(on, str) else on or [])
+    events = _events(on)
     if not ("push" in events and "pull_request" in events) or not branch:
         return []
     on = _on_map(wf)
@@ -298,15 +383,30 @@ def s6(wf, repo, branch):
     return [("S6", "on.push")]
 
 
+def _approval_gated(wf, name):
+    """True when a job that `needs` job `name` declares an `environment` (deployments may wait for approval,
+    so artifacts of `name` can be needed after the default period of a run)."""
+    for other in _jobs(wf).values():
+        needs = other.get("needs")
+        needs = [needs] if isinstance(needs, str) else (needs or [])
+        if name in needs and other.get("environment"):
+            return True
+    return False
+
+
 def s8(wf, repo, branch):
     out = []
     for name, job in _jobs(wf).items():
+        if _approval_gated(wf, name):
+            continue
         for s in _steps(job):
             if not str(s.get("uses", "")).startswith("actions/upload-artifact"):
                 continue
             with_ = s.get("with")
             if isinstance(with_, dict) and "retention-days" in with_:
                 continue   # set explicitly by the developers (e.g. 90 days for a release bundle): keep it
+            if with_ is not None and not isinstance(with_, dict):
+                continue   # malformed `with:` (not a mapping): leave it to the developers
             if not isinstance(with_, dict):
                 with_ = CommentedMap()
                 s["with"] = with_
@@ -318,10 +418,45 @@ def s8(wf, repo, branch):
 REPAIRS = [s2, s3, s5, s6, s8]   # s1 needs a timeout, see repair()
 
 
+REPAIR_VERSION = "0.12"
+COMMENT_ABOUT_CANCEL = re.compile(r"#.*\b(concurrency|cancel-in-progress|cancelled runs|canceled runs)\b", re.I)
+
+
 def repair(text, repo=None, default_branch=None, timeout=None, smells=None):
     """Apply all repairs, or only those in `smells` (e.g. {"S3"}). Returns (fixed_text, applied).
     S1 needs timeout (minutes, from run history), S5 needs repo, S6 needs default_branch.
-    Files that are not valid YAML are returned unchanged (the detector skips them too)."""
+    Files that are not valid YAML are returned unchanged (the detector skips them too).
+
+    Safety net (v0.10): the repaired file must keep the same jobs, steps, actions and commands. If the
+    round-trip editor changes them (it once moved a comment into a literal `run` block), the repairs are
+    applied one smell at a time and only those that keep the steps are kept. An S2 repair is skipped when a
+    comment in the file mentions concurrency or cancelled runs (developers explain deliberate omissions there).
+    A file with Windows line endings (CRLF throughout) is repaired as LF and written back with CRLF, so that the
+    diff shows only the repair (v0.12; before, every line of such a file changed)."""
+    if "\r\n" in text and text.count("\r\n") == text.count("\n"):
+        fixed, applied = repair(text.replace("\r\n", "\n"), repo, default_branch, timeout, smells)
+        return (fixed.replace("\n", "\r\n"), applied) if applied else (text, [])
+    fixed, applied = _repair_once(text, repo, default_branch, timeout, smells)
+    if not applied or _same_steps(text, fixed):
+        return fixed, applied
+    cur, kept = text, []
+    for sid in ("S1", "S2", "S3", "S5", "S6", "S8"):
+        if smells is not None and sid not in smells:
+            continue
+        t2, ap = _repair_once(cur, repo, default_branch, timeout, {sid})
+        if ap and _same_steps(text, t2):
+            cur, kept = t2, kept + ap
+    return cur, kept
+
+
+def _same_steps(original, fixed):
+    try:
+        return _skeleton(original) == _skeleton(fixed)
+    except (pyyaml.YAMLError, AttributeError, TypeError):
+        return False
+
+
+def _repair_once(text, repo=None, default_branch=None, timeout=None, smells=None):
     try:
         y = _yaml(text)
         wf = y.load(text)
@@ -332,6 +467,8 @@ def repair(text, repo=None, default_branch=None, timeout=None, smells=None):
     applied = s1(wf, timeout) if timeout and (smells is None or "S1" in smells) else []
     for fix in REPAIRS:
         if smells is not None and fix.__name__.upper() not in smells:
+            continue
+        if fix is s2 and COMMENT_ABOUT_CANCEL.search(text):
             continue
         applied.extend(fix(wf, repo, default_branch))
     if not applied:
@@ -345,12 +482,13 @@ def _indent(line):
     return len(line) - len(line.lstrip(" "))
 
 
+# bandit B506 is a false positive below: _FAST_LOADER is always CSafeLoader or SafeLoader
 _FAST_LOADER = getattr(pyyaml, "CSafeLoader", pyyaml.SafeLoader)   # libyaml when installed: same result, faster
 
 
 def _load(text):
     try:
-        return True, pyyaml.load(text, Loader=_FAST_LOADER)
+        return True, pyyaml.load(text, Loader=_FAST_LOADER)  # nosec B506
     except pyyaml.YAMLError:
         return False, None
 
@@ -421,6 +559,8 @@ def diff(original, fixed, name="workflow.yml"):
 
 def _skeleton(text):
     wf = pyyaml.safe_load(text)
+    if not isinstance(wf, dict) or not isinstance(wf.get("jobs"), dict):
+        return []
     return [(job, [(s.get("uses"), s.get("run")) for s in (cfg.get("steps") or []) if isinstance(s, dict)])
             for job, cfg in ((wf.get("jobs") or {}).items()) if isinstance(cfg, dict)]
 
@@ -429,10 +569,10 @@ def _skeleton(text):
 def actionlint_errors(text):
     """Set of (kind, message) that actionlint reports for a workflow text.
     Line numbers are left out because a repair shifts lines."""
-    exe = shutil.which("actionlint")
+    exe = shutil.which("actionlint") or shutil.which("actionlint", path=os.path.dirname(sys.executable))
     if exe is None:
         raise RuntimeError("actionlint not found on PATH: pip install -r requirements.txt")
-    out = subprocess.run([exe, "-format", "{{json .}}", "-"], input=text, capture_output=True,
+    out = subprocess.run([exe, "-format", "{{json .}}", "-"], input=text, capture_output=True,  # nosec B603
                          text=True, encoding="utf-8").stdout
     return {(e["kind"], e["message"]) for e in json.loads(out or "[]")}
 
@@ -447,7 +587,10 @@ def check(original, fixed, applied):
         parses = False
     # compare per location: a smell left in a job that was not repaired (skipped as unsafe) does not
     # count against the repairs that were made. S2 / S5 are reported for the whole workflow.
-    remaining = {(s, loc) for s, loc, _ in detect(fixed)} if parses else set()
+    # S8: an explicit retention-days above 30 is kept on purpose by the repair (v0.9), so only the
+    # "without retention-days" findings count as remaining waste
+    remaining = {(s, loc) for s, loc, msg in detect(fixed)
+                 if not (s == "S8" and "without retention-days" not in msg)} if parses else set()
     still_there = [(s, loc) for s, loc in applied if (s, loc) in remaining or (s, "workflow") in remaining]
     return {
         "parses": parses,

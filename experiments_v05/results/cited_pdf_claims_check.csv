@@ -1,0 +1,29 @@
+paper,pdf,claim,result,pdf_pages_with_match
+"Khatami et al., SCAM 2024",khatamiSCAM2024b.pdf,"10,012 commits mined",PASS,"1,3,10"
+"Khatami et al., SCAM 2024",khatamiSCAM2024b.pdf,83 projects,PASS,"1,3,4,5,6,10"
+"Khatami et al., SCAM 2024",khatamiSCAM2024b.pdf,40 pull requests,PASS,"2,6"
+"Bouzenia and Pradel, ICSE 2024",icse2024_workflows.pdf,8.1 % of runs time out,PASS,"2,8"
+"Bouzenia and Pradel, ICSE 2024",icse2024_workflows.pdf,4.1 % cancel-in-progress,PASS,7
+"Bouzenia and Pradel, ICSE 2024",icse2024_workflows.pdf,3.5 % with 1.1 x job timeout,PASS,"2,6,9,10"
+"Zhang et al., BuildSonic, ASE 2022",ase22-zhang-buildsonic.pdf,288 pull requests,PASS,"1,2,10"
+"Zhang et al., BuildSonic, ASE 2022",ase22-zhang-buildsonic.pdf,12.4 %,PASS,"1,2,10"
+"Freitas and Rocha, GASH, VEM 2024",30286-1165-24731-1-10-20240920.pdf,446 smells,PASS,"2,7"
+"Yasa et al., PROMISE 2023",3617555.3617870.pdf,8 projects,PASS,"1,2,4,6,7"
+"Vassallo et al., ICSE 2019",vassallo2019.pdf,"18,474 builds",PASS,"1,7"
+"Vassallo et al., ICSE 2019",vassallo2019.pdf,"3,823 high-severity instances",PASS,"1,7"
+"Zampetti et al., EMSE 2020",zampetti2020.pdf,79 smells,PASS,"1,2,11,13,28,35"
+"Zampetti et al., EMSE 2020",zampetti2020.pdf,timeout smell catalogued,PASS,23
+"Kinsman et al., MSR 2021",2103.12224v1.pdf,"416,266 repositories",PASS,"1,4,9"
+"Kinsman et al., MSR 2021",2103.12224v1.pdf,0.7 % adopted GitHub Actions,PASS,"1,4,9"
+Valenzuela-Toledo et al.,2409.02366v1.pdf,183 projects,PASS,"1,2,3,4,10"
+"Khatami, Brandt, Zaidman, EASE 2026",2604.17662v1.pdf,"213,640 runs",PASS,3
+"Khatami, Brandt, Zaidman, EASE 2026",2604.17662v1.pdf,742 repositories,PASS,"3,6"
+"Khatami, Brandt, Zaidman, EASE 2026",2604.17662v1.pdf,18.6 % scheduled,PASS,6
+Hilton et al.,,(no PDF in the project; not verified),NO_PDF,
+Ghaleb et al.,,(no PDF in the project; not verified),NO_PDF,
+Hasan et al.,,(no PDF in the project; not verified),NO_PDF,
+Abrokwah et al.,,(no PDF in the project; not verified),NO_PDF,
+Rostami et al.,,(no PDF in the project; not verified),NO_PDF,
+GHA-SmellFix,,(no PDF in the project; not verified),NO_PDF,
+Decision models,,(no PDF in the project; not verified),NO_PDF,
+GHA-Repair,,(no PDF in the project; not verified),NO_PDF,

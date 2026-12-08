@@ -1,5 +1,6 @@
-import pytest
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from workflowtrim import savings
 from workflowtrim.savings import estimate_from_runs, timeouts_from_runs
@@ -122,6 +123,7 @@ def test_fetch_runs_until_limits_the_window(monkeypatch):
 @pytest.mark.parametrize("error", ["ConnectTimeout", "ChunkedEncodingError"])
 def test_get_retries_after_a_network_error(monkeypatch, error):
     import requests
+
     from workflowtrim import fetch
     calls = []
 

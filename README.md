@@ -4,7 +4,7 @@ A tool that detects resource-waste smells in GitHub Actions workflows, repairs s
 
 WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repository and checks them against a catalogue of eight resource-waste smells: configuration patterns that are valid and functional but cause compute minutes to be consumed without contributing to the workflow's purpose.
 
-**Status:** release v1.1 (detector rules v0.4, repair v0.9). Release v1.0 (repair v0.8) produced the results of the paper and is archived on Zenodo; v1.1 adds the repair fixes found in the manual review (see *Changes after v1.0* below), the pull-request study script and, for the journal version, the comparison with an earlier detector, extra analyses and the fork experiment. Contents: detector, dataset of 1,000 searched / 817 included repositories, RQ2 detector evaluation, automated repair (four safety checks in the web UI, six correctness checks in the study), savings estimation from run history (S1 and S2), and a web UI.
+**Status:** current code: detector rules v0.6 and repair v0.12 (December 2026; not a tagged release and not archived on Zenodo, see *Repair v0.12* below). Latest release: v1.2 (21 Oct 2026; detector rules v0.4, repair v0.9), archived on Zenodo. Release v1.0 (repair v0.8) produced the results of the first paper version; those numbers are unchanged and kept in `rq2/`, `rq3/` and `rq4/`. Contents: detector, dataset of 1,000 searched / 817 included repositories, RQ2 detector evaluation, automated repair with six automatic checks per repaired file, savings estimation from run history (S1 and S2), a command line with a local-file mode, and a Streamlit web UI.
 
 ## Smell catalogue
 
@@ -21,13 +21,18 @@ WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repositor
 
 ## Installation
 
-Requires Python 3.10+.
+Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
 
 ```
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\activate            # Windows PowerShell: .\.venv\Scripts\Activate.ps1   |   macOS / Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip install -e . --no-deps   # optional: installs the `workflowtrim` command (see pyproject.toml)
 ```
 
-A GitHub personal access token is required (unauthenticated requests are limited to 60 per hour). Create one at https://github.com/settings/tokens with no scopes selected, then set it as an environment variable:
+`requirements.txt` pins the versions the tests and the study scripts were run with; `actionlint-py` provides the `actionlint` binary used by the repair safety checks (it is found in the environment's `Scripts`/`bin` folder even when the environment is not activated). If PowerShell blocks `Activate.ps1`, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` in that window first, or call `.venv\Scripts\python.exe` directly.
+
+A GitHub personal access token is recommended for repository scans (unauthenticated requests are limited to 60 per hour; local-file scans need no token and no network). Create one at https://github.com/settings/tokens with no scopes selected, then set it as an environment variable:
 
 ```
 # Windows CMD
@@ -42,12 +47,23 @@ export GITHUB_TOKEN=ghp_xxxxx
 
 ## Usage
 
-Analyse a single repository:
+Analyse a single repository (detect only):
 
 ```
 python -m workflowtrim owner/repo
 python -m workflowtrim owner/repo --json
 ```
+
+Scan local workflow files and preview the repair (v1.3 final; no network, the original file is never changed):
+
+```
+python -m workflowtrim --file ci.yml                                   # findings only
+python -m workflowtrim --file ci.yml --repair --target-repo owner/name --branch main --timeout 15
+python -m workflowtrim --file ci.yml --write --target-repo owner/name --branch main --timeout 15   # saves ci.repaired.yml next to ci.yml
+python -m workflowtrim --file ci.yml --json
+```
+
+`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved). Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
 
 Example output (illustrative; the findings of a live repository change as its workflows change):
 
@@ -153,7 +169,15 @@ python jss_extra.py              # RQ1 co-occurrence; RQ4 per-repository shares 
 python -m pytest -q
 ```
 
+The suite lives in `tests/` (`pyproject.toml` sets `testpaths`, `pythonpath` and disables the pytest cache). Test counts are the number of pytest test cases collected and passed (parametrised tests count once per case). Tagged releases: 65 (v1.0), 73 (v1.1), 82 (v1.2); development branch: 124 (4 Dec 2026), 152 (6 Dec 2026); v1.3 final: 187; repair v0.12: 207. All pass on Python 3.12.10; `actionlint` must be installed (`requirements.txt`). Run all study scripts from the project root; they open `repos.csv`, `rq2/`, `rq3/` and `rq4/` by relative path. `rq3_repair.py` and the other study scripts overwrite the historical result files, so reproduce them only in a scratch copy: copy `workflowtrim`, `experiments_v05`, `rq2`, `rq3`, `rq4`, `stats.py`, `summarize.py`, `rq2_score.py`, `rq3_repair.py`, `rq4_savings.py`, `findings.csv`, `repos.csv`, `review.csv` and `requirements.txt`, set `PYTHONPATH` to the scratch folder and compare the outputs with `Get-FileHash` (see `docs/verification_logs/rq_reproduction_2026-12-07.md`).
+
+Static checks: `python -m ruff check workflowtrim app.py tests` (configuration in `pyproject.toml`) and `python -m bandit -q -r workflowtrim app.py`. Dependency audit: `python -m pip_audit -r requirements.txt`.
+
+Audit scripts of this copy (`final_audit/scripts/`, run from the root; results in `final_audit/logs/`): `validate_results.py` (recomputes every reported metric), `check_consistency.py` (manuscripts/reports/README against each other), `verify_report_toc.py` and `check_docx_pdf_consistency.py` (reports), `verify_references.py` (online check of every bibliography entry), `check_project_integrity.py` (dependencies, datasets, paths), `check_streamlit.py` (UI with a simulated API), `compare_rq3_rerun.py` (RQ3 re-run against the published results), `build_reports.py` (rebuilds the report DOCX/PDF; needs Microsoft Word). Some of them contain paths of the earlier folder layout (see `docs/moves_log.csv`).
+
 ## Project structure
+
+Folders marked `*` are kept only in the authors' local copy (private validation data, manuscripts, reports, PDFs) and are not part of the public repository.
 
 ```
 workflowtrim/
@@ -180,25 +204,58 @@ fork_study.py   fork experiment: real minutes saved by the S3 repair
 pr_study.py     developer study: prepares repair pull requests from reviewed repairs (nothing is sent)
 rq5_score.py    developer study: acceptance and response rates from pr/tracking.csv
 paper/figures/  scripts that draw the paper's figures and the graphical abstract
-test_rules.py   detector tests
-test_repair.py  repairer tests
-test_savings.py savings estimator tests
-test_collect.py exclusion rule tests
-test_rq2.py     kappa tests
-test_rq4.py     RQ4 run filter tests
-test_rq3_review.py RQ3 review kappa and confidence interval tests
-test_stats.py   Holm correction and Wilson interval tests
-test_rq2_baseline.py transcribed baseline checks
-test_fork_study.py fork experiment (simulated GitHub API)
-test_pr_study.py pull-request preparation (simulated GitHub API)
-test_rq5.py     developer-study scoring
+tests/          pytest suite (detector, repair, CLI, UI, savings, study scripts, statistics)
+experiments_v05/ v1.3 experiments (RQ1 sensitivity, RQ2 diagnostic, RQ3/RQ4 re-analysis) and validation analysis scripts
+validation/*    human-validation evidence: completed rater sheets, adjudication, 60-repair reviews, results/, unresolved_items_investigation/
+audit_evidence/* Phase 1 findings register and SHA-256 manifest of the validation files
+rq2/ rq3/ rq4/ + findings.csv repos.csv review.csv   historical v1.0 data and results (never overwrite)
+manuscripts/*   manuscript sources
+final_audit/* PROJECT_MEMORY/* reports/* report_final/* report_tools/* guide_tools/   audit logs, memory notes, report builders
+docs/*          status documents, guides and reports, archive of superseded documents, moves_log.csv, FILES_MOVED_REMOVED.md
+archive/*       byte-identical duplicates moved out of the way (nothing was deleted)
+reference_docs/* research author pdf/*   background material and the cited papers (PDFs)
 ```
 
 ## Changes after v1.0
 
 **Repair v0.9 (release v1.1), not used for the paper's results.** Fixes for the incorrect repairs found in the RQ3 manual review: S3 points `cache-dependency-path` at the lock / requirements file in the directory the install runs in (`working-directory`, `defaults.run.working-directory`, or an earlier `cd dir`), and is skipped when that directory is an expression or a shell variable, when a Gradle action (`gradle/actions/setup-gradle`, `gradle/gradle-build-action`) already caches, and when setup-node has `package-manager-cache: false`; S8 keeps a `retention-days` value that the developers set explicitly and only adds one when it is missing. The detector rules are unchanged (v0.4).
 
+## Version 1.3 development (detector v0.6, repair v0.11)
+
+Not released and not archived on Zenodo. Everything below is on the development branch; the numbers of the first paper version (v1.0) are unchanged and kept in `rq2/`, `rq3/`, `rq4/`. The v0.5/v0.10 numbers of 4 Dec 2026 are kept in `experiments_v05/results/rq3_v05/`; the patched run (6 Dec 2026) is in `experiments_v05/results/rq3_v06/`.
+
+**Patch of 6 Dec 2026 (v0.6 / v0.11):** the S2 repair no longer adds a workflow-level `cancel-in-progress` over an explicit job-level `cancel-in-progress: false` (14 repairs of the v0.10 run in the snapshot), a job-level `false` is an advisory S2 finding, S7 also reads `fetch-depth: '0'` written as a string, and a `with:` that is not a mapping or a list-valued `jobs:` no longer makes the detector, the repair or `check()` raise an error. Tests: `test_s2_safety.py`, `test_robustness_v06.py` (suite: 152 cases).
+
+**Detector v0.5** (`workflowtrim/rules.py`, changes explained in the module docstring): S3 only when the job installs or builds something a cache speeds up (not `setup-go` v4+, not an explicit `cache` input, not when a Gradle action caches); S4 only for workflows that build/test/lint and are not release, deploy, security-scan or housekeeping workflows, tag-only `push` is exempt; S6 ignores tag-only `push`; a new **advisory** finding class (message starts with `advisory:`; `rules.is_advisory`) for explicit `cancel-in-progress: false` (S2), S4 with unclear purpose and explicit S8 retention above 30 days. Advisory findings are never repaired.
+
+**Repair v0.10** (`workflowtrim/repair.py`): S2 keeps an explicit `cancel-in-progress: false` and is skipped when a comment mentions concurrency or cancelled runs; S8 is skipped when a job that `needs` the uploading job declares an `environment`; if the round-trip editor would change a job, step or command, repairs are applied one smell at a time and only those that keep the steps are kept; `check()` no longer counts a deliberately kept long retention as a remaining smell.
+
+**Savings estimator** (`workflowtrim/savings.py`): `estimate_from_runs` additionally returns `by_conclusion` (jobs and minutes by job conclusion, with `cancelled_at_limit` for jobs that ran to the 360-minute limit, which is how GitHub reports a timeout), `S1_success_over`, and accepts `timeouts=` (hold-out) and `s1_job_filter=`.
+
+**New experiments** (`experiments_v05/`; results in `experiments_v05/results/`, logs in `experiments_v05/logs/`; old results untouched): `rq1_sensitivity.py`, `rq2_v05_diagnostic.py` (post-hoc, development data, not an accuracy estimate), `rq4_split_holdout.py` (reproduces the published RQ4 from the historical v1.0 findings), `rq4_input_stability.py` (compares the S1/S2 inputs of RQ4 with the v0.6 findings; RQ4 itself is not recomputed with v0.6/v0.11), `rq3_v05_compare.py`, `rq3_advisory_counts.py`; RQ3 was re-run with `RQ3_SEED=2028 RQ3_REVIEW_PER_SMELL=10 python rq3_repair.py` in a scratch copy (see docs/status/EXPERIMENT_REPRODUCIBILITY.md and docs/status/EXPERIMENT_REPRODUCIBILITY_REPORT.md).
+
+**Independent validation** (`experiments_v05/build_validation_package.py`, `build_repair_review_package.py`, `analyze_independent_validation.py`, `analyze_three_rater_validation.py`, `agreement.py`): builds the package for raters who are not authors and analyses the returned sheets. The `validation/PRIVATE_answer_key/` and the rater package are git-ignored. Three completed rater sheets, a 94-row adjudication file (79 final, 15 unresolved) and two 60-repair reviews now exist in `validation/`; their independence and the adjudication approval are **not documented** (see `docs/status/VALIDATION_STATUS.md`, `audit_evidence/`).
+
+## Version 1.3 final (completion pass of 7 Dec 2026)
+
+Same detector rules v0.6 and repair v0.11 (behaviour on well-formed workflows is unchanged; the RQ3 re-run reproduces the v0.6 results, see `PROJECT_COMPLETION_REPORT.md`). Added: local-file mode in the CLI (`--file`, `--repair`, `--write`), crash fixes for malformed `on:` values and unexpected API responses, UI error messages for API failures, validated repository names before they enter an `if:` expression (S5), `pyproject.toml`, tests moved to `tests/` (suite extended), `analyze_three_rater_validation.py` (three raters plus adjudication, results in `validation/results/`) and an evidence investigation of the 15 unresolved adjudication items (`validation/unresolved_items_investigation/`, proposals only, nothing applied). Status documents were corrected and moved to `docs/`.
+
+## Repair v0.12 (8 Dec 2026)
+
+Fixes found in an independent audit (`workflowtrim/repair.py`, tests in `tests/test_repair_v012.py`; detector rules unchanged, v0.6):
+
+- **S2** adds `cancel-in-progress` only when the concurrency group is per branch, pull request or run (it contains `github.ref`, `head_ref`, `ref_name`, `run_id`, `run_number`, `sha` or a pull-request number); a group shared by all runs (`group: ci`, `deploy-prod`, `${{ github.workflow }}`) would cancel other branches' runs and deployments, so it is skipped.
+- **S3** adds a setup-action cache only after an earlier `actions/checkout` into the root or into the directory of the lock file, and skips jobs that set the package manager's cache directory themselves (`npm_config_cache`, `YARN_CACHE_FOLDER`, `PIP_CACHE_DIR`, `GOMODCACHE`, `GRADLE_USER_HOME` and others).
+- **S5** combines an existing job `if:` with the fork guard: `(<old>) && (<guard>)`.
+- Files with CRLF line endings keep them; the diff contains only the repair lines.
+
+**Re-run on the 9,128-file snapshot** (`experiments_v05/results/rq3_v12/`): the 24,551 findings of detector v0.6 (1,169 advisory) are unchanged; 18,002 repairs (S3: 543, 20 more skipped; S5: 1,344, 128 more repaired; S2 unchanged); all 7,609 files repaired for all smells pass every automatic check (parses, smells removed, steps unchanged, no new actionlint error, idempotent, no new smell); 97.9 % of repairs change only repair lines. No repair of v0.12 has been reviewed by a person.
+
+**Baseline check** (`experiments_v05/run_khatami_original.py`, results in `experiments_v05/results/baseline_original_v12/`): the original check functions of the Khatami et al. detector (gha-ci-detector 0.0.3) give the same output as the transcription in `rq2_baseline.py` on all 400 file-smell pairs of the 100 recall files.
+
 ## Citation
+
+Archived releases on Zenodo: v1.0 [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010) (16 Oct 2026), v1.1 [10.5281/zenodo.23422658](https://doi.org/10.5281/zenodo.23422658) (16 Oct 2026) and v1.2 [10.5281/zenodo.23517075](https://doi.org/10.5281/zenodo.23517075) (21 Oct 2026, latest; verified in the DataCite and GitHub release records on 1 Dec 2026). The audited working copy is not a release.
 
 Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](CITATION.cff).
 

@@ -1,6 +1,7 @@
-from workflowtrim.repair import repair, check
+from test_rules import CLEAN, SMELLY
+
+from workflowtrim.repair import check, repair
 from workflowtrim.rules import detect
-from test_rules import SMELLY, CLEAN
 
 
 def smells(text):
@@ -71,11 +72,11 @@ def test_s2_push_runs_get_their_own_concurrency_group():
 
 
 def test_s3_cache_matches_the_install_command():
-    fixed, applied = repair(_job(["- uses: actions/setup-node@v4", "- run: yarn install --frozen-lockfile"]))
+    fixed, applied = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-node@v4", "- run: yarn install --frozen-lockfile"]))
     assert "cache: yarn" in fixed and applied == [("S3", "t")]
-    fixed, _ = repair(_job(["- uses: actions/setup-java@v4", "- run: ./gradlew build"]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-java@v4", "- run: ./gradlew build"]))
     assert "cache: gradle" in fixed
-    fixed, _ = repair(_job(["- uses: actions/setup-python@v5", "- run: pip install -r requirements-dev.txt"]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-python@v5", "- run: pip install -r requirements-dev.txt"]))
     assert "cache: pip" in fixed and "cache-dependency-path: requirements-dev.txt" in fixed
 
 
@@ -104,12 +105,12 @@ def test_s3_pip_skipped_when_requirements_path_uses_a_shell_variable():
 
 
 def test_s3_pip_requirements_path_without_quotes():
-    fixed, _ = repair(_job(["- uses: actions/setup-python@v5", "- run: pip install -r \"ci/requirements.txt\""]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-python@v5", "- run: pip install -r \"ci/requirements.txt\""]))
     assert "cache-dependency-path: ci/requirements.txt" in fixed
 
 
 def test_s3_pnpm_after_pnpm_setup():
-    fixed, _ = repair(_job(["- uses: pnpm/action-setup@v4", "- uses: actions/setup-node@v4", "- run: pnpm install"]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: pnpm/action-setup@v4", "- uses: actions/setup-node@v4", "- run: pnpm install"]))
     assert "cache: pnpm" in fixed
 
 
@@ -135,7 +136,7 @@ def test_invalid_yaml_is_returned_unchanged():
 def test_smells_removed_is_checked_per_repaired_location():
     text = ("on: push\njobs:\n"
             "  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
-            "      - uses: actions/setup-node@v4\n      - run: npm ci\n"
+            "      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n      - run: npm ci\n"
             "  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
             "      - uses: actions/setup-node@v4\n      - run: npm install\n")      # b: not safe to repair
     fixed, applied = repair(text)
@@ -177,22 +178,22 @@ def test_repair_diff_keeps_blank_lines_in_list_triggers():
 
 def test_s3_lock_file_in_working_directory():
     # M043 apache/superset: npm ci in ./superset-frontend
-    fixed, _ = repair(_job(["- uses: actions/setup-node@v4", "- run: npm ci", "  working-directory: ./superset-frontend"]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-node@v4", "- run: npm ci", "  working-directory: ./superset-frontend"]))
     assert "cache: npm" in fixed and "cache-dependency-path: superset-frontend/package-lock.json" in fixed
     # defaults.run.working-directory of the job
-    text = _job(["- uses: actions/setup-python@v5", "- run: pip install -r requirements.txt"]).replace(
+    text = _job(["- uses: actions/checkout@v4", "- uses: actions/setup-python@v5", "- run: pip install -r requirements.txt"]).replace(
         "    timeout-minutes: 5\n", "    timeout-minutes: 5\n    defaults: {run: {working-directory: docs}}\n")
     assert "cache-dependency-path: docs/requirements.txt" in repair(text)[0]
 
 
 def test_s3_lock_file_after_cd():
     # M059 FaserF/hassio-addons: cd whatsapp/app && npm ci
-    fixed, _ = repair(_job(["- uses: actions/setup-node@v4", "- run: |", "    cd whatsapp/app", "    npm ci || npm install"]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-node@v4", "- run: |", "    cd whatsapp/app", "    npm ci || npm install"]))
     assert "cache-dependency-path: whatsapp/app/package-lock.json" in fixed
-    fixed, _ = repair(_job(["- uses: actions/setup-go@v5", "- run: cd tools && go test ./..."]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-go@v5", "- run: cd tools && go test ./..."]))
     assert "cache-dependency-path: tools/go.sum" in fixed
     # a subshell does not change the directory of later lines
-    fixed, _ = repair(_job(["- uses: actions/setup-node@v4", "- run: |", "    (cd site && make)", "    npm ci"]))
+    fixed, _ = repair(_job(["- uses: actions/checkout@v4", "- uses: actions/setup-node@v4", "- run: |", "    (cd site && make)", "    npm ci"]))
     assert "cache: npm" in fixed and "cache-dependency-path" not in fixed
 
 

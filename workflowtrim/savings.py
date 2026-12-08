@@ -112,14 +112,26 @@ def timeouts_from_runs(completed, multiplier=TIMEOUT_MULTIPLIER):
     return out
 
 
-def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MULTIPLIER, s1_job_names=None):
+PLATFORM_LIMIT_MINUTES = GITHUB_DEFAULT_TIMEOUT
+S1_CONCLUSIONS = ("failure", "cancelled", "timed_out")   # conclusions of jobs that a timeout could have cut short
+
+
+def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MULTIPLIER, s1_job_names=None,
+                       timeouts=None, s1_conclusions=S1_CONCLUSIONS, s1_job_filter=None):
     """runs: run dicts from the API; jobs_by_run: {run_id: [job dicts]};
     smells_by_file: {"ci.yml": {"S1", "S2"}}.
     s1_job_names: optional {"ci.yml": [display names of the jobs with S1]}; when given, S1 counts only
     those jobs (a job that already has timeout-minutes is not changed by the repair).
     Returns {"runs", "from", "to", "timeouts": {file: minutes}, "S1": {...}, "S2": {...},
     "minutes", "cost_usd" (S1 and S2 together; minutes both would save are counted once),
-    "job_minutes" (all finished jobs)}."""
+    "job_minutes" (all finished jobs),
+    "by_conclusion": {conclusion: {"jobs", "minutes"}} of the minutes in "minutes",
+    "S1_success_over": successful jobs of S1 jobs that ran longer than the timeout (a timeout would have stopped
+    them: the cost of a too short timeout; not subtracted from the saving)}.
+    timeouts: optional {file: minutes} used instead of the values derived from `runs` (hold-out evaluation:
+    derive them from earlier runs, evaluate on later ones). s1_conclusions: which job conclusions count as S1 waste.
+    s1_job_filter: optional callable(job, minutes) -> bool that replaces the conclusion test (for example to count a job
+    that ended `cancelled` only when it ran to the platform limit, which is how GitHub reports a job killed by its timeout)."""
     patterns = {f: [job_name_pattern(n) for n in names] for f, names in (s1_job_names or {}).items()}
     completed = []
     for run in runs:
@@ -137,8 +149,10 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
                           "event": run["event"], "start": min(j["start"] for j in jobs),
                           "created": _ts(run["created_at"]), "jobs": jobs})
 
-    timeouts = timeouts_from_runs(completed, multiplier)
-    cut = {}   # id(job) -> earliest time a repair would have stopped it (S1 and S2 can both apply)
+    if timeouts is None:
+        timeouts = timeouts_from_runs(completed, multiplier)
+    cut = {}
+    success_over = {"jobs": 0, "minutes": 0.0}   # id(job) -> earliest time a repair would have stopped it (S1 and S2 can both apply)
     s1_jobs, s1_min, s1_cost = 0, 0.0, 0.0
     for run in completed:
         timeout = timeouts.get(run["file"])
@@ -147,7 +161,11 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
         for j in run["jobs"]:
             if s1_job_names is not None and not any(p.fullmatch(j["name"]) for p in patterns.get(run["file"], [])):
                 continue
-            if j["conclusion"] in ("failure", "cancelled", "timed_out"):
+            if j["conclusion"] == "success" and (j["end"] - j["start"]).total_seconds() / 60 > timeout:
+                success_over["jobs"] += 1
+                success_over["minutes"] += (j["end"] - j["start"]).total_seconds() / 60 - timeout
+            if (s1_job_filter(j, (j["end"] - j["start"]).total_seconds() / 60) if s1_job_filter
+                    else j["conclusion"] in s1_conclusions):
                 minutes = (j["end"] - j["start"]).total_seconds() / 60
                 if minutes > timeout:
                     stop = j["start"] + timedelta(minutes=timeout)
@@ -179,6 +197,14 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
     # so minutes both repairs save count once
     total_min = sum((j["end"] - max(stop, j["start"])).total_seconds() / 60 for stop, j in cut.values())
     total_cost = sum((j["end"] - max(stop, j["start"])).total_seconds() / 60 * j["rate"] for stop, j in cut.values())
+    by_conclusion = {}
+    for stop, j in cut.values():
+        label = j["conclusion"] or "none"
+        if label == "cancelled" and (j["end"] - j["start"]).total_seconds() / 60 >= PLATFORM_LIMIT_MINUTES - 1:
+            label = "cancelled_at_limit"      # GitHub reports a job killed at the 360-minute limit as cancelled
+        c = by_conclusion.setdefault(label, {"jobs": 0, "minutes": 0.0})
+        c["jobs"] += 1
+        c["minutes"] = round(c["minutes"] + (j["end"] - max(stop, j["start"])).total_seconds() / 60, 1)
     dates = [r["created"] for r in completed]
     return {
         "runs": len(completed),
@@ -189,6 +215,8 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
         "S2": {"overlaps": s2_overlaps, "minutes": round(s2_min, 1), "cost_usd": round(s2_cost, 2)},
         "minutes": round(total_min, 1),
         "cost_usd": round(total_cost, 2),
+        "by_conclusion": by_conclusion,
+        "S1_success_over": {"jobs": success_over["jobs"], "minutes": round(success_over["minutes"], 1)},
         "job_minutes": round(sum((j["end"] - j["start"]).total_seconds() / 60
                                  for run in completed for j in run["jobs"]), 1),
     }

@@ -1,0 +1,12 @@
+{
+  "title": "WorkflowTrim",
+  "upload_type": "software",
+  "creators": [
+    {"name": "Raj, Ujjwal", "affiliation": "School of Computer Applications and Technology, Galgotias University", "orcid": "0009-0002-2140-5739"},
+    {"name": "Mishra, Vaibhav", "affiliation": "School of Computer Applications and Technology, Galgotias University"},
+    {"name": "Raj, Rishav", "affiliation": "School of Computer Applications and Technology, Galgotias University"},
+    {"name": "Kumar, Arvind", "affiliation": "School of Computer Applications and Technology, Galgotias University"}
+  ],
+  "license": "MIT",
+  "keywords": ["GitHub Actions", "continuous integration", "configuration smells", "resource waste", "automated repair"]
+}

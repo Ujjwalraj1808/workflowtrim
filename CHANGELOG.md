@@ -1,0 +1,31 @@
+# Changelog
+
+## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
+
+Not a release. The published v1.0-v1.2 results and their Zenodo archives are unchanged.
+
+### Repair v0.12
+- S2: `cancel-in-progress` is only added when the concurrency group contains a per-ref, per-PR or per-run expression
+  (`github.ref`, `head_ref`, `ref_name`, `run_id`, `run_number`, `sha`, PR number). A group shared by all runs
+  (`group: ci`, `${{ github.workflow }}`) would cancel runs of other branches and deployments.
+- S3: a setup-action cache is only added after a checkout of the directory that holds the lock file
+  (any checkout for setup-java), and not when the job sets its own cache directory (`npm_config_cache`,
+  `YARN_CACHE_FOLDER`, `PNPM_STORE_DIR`, `PIP_CACHE_DIR`, `GOMODCACHE`, `GOCACHE`, `maven.repo.local`, `GRADLE_USER_HOME`).
+- S5: a job with its own `if:` keeps it; the guard is combined as `(<old>) && (<guard>)`.
+- Files with CRLF line endings keep CRLF; the diff contains only the repair lines.
+- Re-run on the 9,128-file snapshot: 24,551 findings (1,169 advisory), 18,002 repairs; all 7,609 files repaired for
+  all their smells pass the six automatic checks. The repairs have not been reviewed by people.
+
+### Detector rules v0.5-v0.6 and repair v0.9-v0.11
+- S3 is reported only when the job installs or builds something a cache speeds up; S4 not for release, deploy,
+  security-scan and housekeeping workflows; S6 ignores tag-only `push`; new `advisory:` finding class.
+- S2 no longer overwrites an explicit `cancel-in-progress: false`; S7 detects `fetch-depth: '0'`; S8 keeps artifacts
+  needed by approval-gated jobs; repairs are applied one smell at a time when the round-trip editor would change a step.
+- Malformed `on:`, `with:` and `jobs:` values no longer raise errors.
+
+### Other
+- CLI local-file mode: `python -m workflowtrim --file ci.yml [--repair] [--write] [--json]`.
+- Streamlit app shows GitHub API errors instead of a traceback (with a `GITHUB_TOKEN` hint for 401/403).
+- `savings.estimate_from_runs`: `by_conclusion`, `S1_success_over`, `timeouts=`, `s1_job_filter=`.
+- `pyproject.toml` (package metadata, `workflowtrim` command); tests moved to `tests/` (207 tests);
+  analysis scripts in `experiments_v05/`.

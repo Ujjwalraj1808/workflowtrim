@@ -31,6 +31,9 @@ def day(s):
 
 
 def load(path=TRACKING):
+    if not os.path.exists(path):
+        raise SystemExit(f"{path} not found: the developer study has not been recorded yet "
+                         "(pr/ is not part of the repository, see README).")
     with open(path, newline="", encoding="utf-8-sig") as f:
         rows = [r for r in csv.DictReader(f) if (r.get("pr_url") or "").strip()]
     for r in rows:

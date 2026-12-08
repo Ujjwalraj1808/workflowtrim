@@ -1,0 +1,6 @@
+# Binary files are never diffed or normalised; line endings of text files are left exactly as stored.
+*.pdf binary
+*.xlsx binary
+*.docx binary
+*.zip binary
+*.png binary

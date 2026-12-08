@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "workflowtrim"
+version = "1.3.0.dev0"
+description = "Detect and repair resource-waste smells in GitHub Actions workflows"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "pyyaml==6.0.3",
+    "requests==2.34.2",
+    "ruamel.yaml==0.19.1",
+    "actionlint-py==1.7.12.25",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit==1.68.0", "pillow==13.0.0", "pandas==3.0.6"]
+study = ["pandas==3.0.6", "openpyxl==3.1.5", "numpy==2.5.4", "scipy==1.18.1", "pypdf==7.3.0", "matplotlib>=3.8"]
+dev = ["pytest==9.1.1", "ruff", "bandit", "pip-audit"]
+
+[project.scripts]
+workflowtrim = "workflowtrim.__main__:main"
+
+[tool.setuptools]
+packages = ["workflowtrim"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "experiments_v05"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+line-length = 130
+extend-exclude = ["rq2", "rq3", "rq4", "manuscripts", "reference_docs", "archive", "validation", "_work",
+  # frozen study scripts that produced the published results (style-only findings; not edited so that re-runs stay byte-identical),
+  # build tooling for guides/reports, and frozen audit evidence copies
+  "guide_tools", "paper", "final_audit", "report_tools", "collect.py", "fork_study.py", "pr_study.py", "rq2_baseline.py", "rq2_sample.py",
+  "rq2_score.py", "rq3_repair.py", "rq3_review_score.py", "rq3_snapshot.py", "rq4_savings.py", "rq5_score.py", "stats.py", "summarize.py",
+  "jss_extra.py", "experiments_v05"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+# E741/E731/B905: style-only findings in the frozen v0.6/v0.11 core; not changed to keep the validated behaviour byte-identical
+ignore = ["E501", "B008", "E741", "E731", "B905"]

@@ -1,13 +1,17 @@
-# Versions with which the 82 tests and the study scripts were last run (18 Oct 2026, Python 3.13).
+# Versions with which the tests and the study scripts were last run (18 Oct 2026, Python 3.13; re-verified 7 Dec 2026 on Python 3.12.10: 187 passed; streamlit raised to 1.68.0 and pillow pinned to 13.0.0 for the pip-audit findings). Optional: ruff for linting. No new dependency was added in v1.3 development.
+# render.py (graphical abstract) additionally needs playwright; rq2_baseline.py `run` needs gha-ci-detector, see README.
 pyyaml==6.0.3
 requests==2.34.2
 pytest==9.1.1
-streamlit==1.66.0
+streamlit==1.68.0
 pandas==3.0.6
+# pillow is a dependency of streamlit; streamlit 1.66.0 required pillow<13, which has known vulnerabilities fixed in 13.0.0 (pip-audit, 7 Dec 2026)
+pillow==13.0.0
 ruamel.yaml==0.19.1
 actionlint-py==1.7.12.25
 openpyxl==3.1.5
 numpy==2.5.4
 scipy==1.18.1
+pypdf==7.3.0
 # paper/figures only (not needed for the tool or the study scripts)
 matplotlib>=3.8

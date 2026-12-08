@@ -7,7 +7,8 @@ from datetime import date
 import pandas as pd
 import requests
 import streamlit as st
-from workflowtrim.fetch import API, _headers, fetch_workflows
+
+from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.repair import check, diff, repair
 from workflowtrim.rules import detect
 from workflowtrim.savings import estimate
@@ -28,7 +29,9 @@ def analyze(repo):
     """Returns (files, findings_df, default_branch).
     findings_df columns: file, smell, name, location, message."""
     files = fetch_workflows(repo)
-    branch = requests.get(f"{API}/repos/{repo}", headers=_headers(), timeout=30).json().get("default_branch")
+    r = requests.get(f"{API}/repos/{repo}", headers=_headers(), timeout=30)
+    r.raise_for_status()
+    branch = r.json().get("default_branch")
     rows = [(name, smell, SMELL_NAMES[smell], loc, msg)
             for name, text in files for smell, loc, msg in detect(text)]
     df = pd.DataFrame(rows, columns=["file", "smell", "name", "location", "message"])
@@ -64,8 +67,23 @@ st.caption("Find resource-waste smells in a repository's GitHub Actions workflow
 
 repo = st.text_input("GitHub repository (owner/name)", value="fastify/fastify")
 if st.button("Analyze", type="primary") and repo.strip():
+    if not valid_repo(repo.strip()):
+        st.error("Enter the repository as owner/name, for example fastify/fastify.")
+        st.stop()
     with st.spinner(f"Fetching workflows of {repo}..."):
-        files, df, branch = analyze(repo.strip())
+        try:
+            files, df, branch = analyze(repo.strip())
+        except requests.HTTPError as e:
+            status = e.response.status_code if e.response is not None else "?"
+            hint = " Set the GITHUB_TOKEN environment variable and restart the app." if status in (401, 403) else ""
+            st.error(f"GitHub API error {status} for {repo.strip()}.{hint}")
+            st.stop()
+        except requests.RequestException as e:
+            st.error(f"Network error while contacting the GitHub API: {e}")
+            st.stop()
+        except SystemExit as e:               # fetch_workflows signals an exhausted rate limit this way
+            st.error(str(e))
+            st.stop()
 
     if not files:
         st.warning("No workflow files found in .github/workflows/")

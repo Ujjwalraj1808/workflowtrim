@@ -42,8 +42,8 @@ FILES = os.path.join(OUT, "files")
 REPAIRABLE = ["S1", "S2", "S3", "S5", "S6", "S8"]
 DETECT_ONLY = {"S4", "S7"}
 S1_TIMEOUT = 30
-SEED = 2027   # 2026 drew the pilot sample, discarded (see rq3/REVIEW.md)
-REVIEW_PER_SMELL = 20
+SEED = int(os.environ.get("RQ3_SEED", 2027))   # 2026 drew the pilot sample, discarded (see rq3/REVIEW.md); 2028 draws the v0.10 review sample
+REVIEW_PER_SMELL = int(os.environ.get("RQ3_REVIEW_PER_SMELL", 20))
 CHECKS = ["parses", "smells_removed", "steps_unchanged", "no_new_actionlint_errors"]
 # a removed / rewritten line is part of the repair only if it holds a key that the repair edits
 INSTALL = re.compile(r"\b(npm (ci|install|i)|yarn|pnpm|pip3? install|poetry install|pipenv install|uv (sync|pip)|"
@@ -243,7 +243,7 @@ def main():
         only = pct(sum(1 for r in rows if r[12] == 0), len(rows))
         print(f"  {scope:<7}{len(rows):>7}" + "".join(f"{c:>16}" for c in cells) + f"{extra[0]:>12}{extra[1]:>14}{only:>19}")
     failed = [r for r in repairs if not all(r[4:8]) or (r[2] == "all" and not all(r[8:10]))]
-    print(f"\n  Repairs failing a check: {len(failed)}" + (f" -> see rq3/repairs.csv" if failed else ""))
+    print(f"\n  Repairs failing a check: {len(failed)}" + (" -> see rq3/repairs.csv" if failed else ""))
 
     with open(os.path.join(OUT, "pilot_sample.csv"), newline="", encoding="utf-8") as f:
         pilot = {(r["repo"], r["file"], r["smell"]) for r in csv.DictReader(f)}
