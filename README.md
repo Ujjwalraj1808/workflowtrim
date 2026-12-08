@@ -1,6 +1,6 @@
 # WorkflowTrim
 
-Automated detection, repair and savings measurement of resource-waste smells in GitHub Actions CI/CD workflows.
+A tool that detects resource-waste smells in GitHub Actions workflows, repairs six of them with minimal checked edits, and estimates the CI minutes saved from a repository's own run history.
 
 WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repository and checks them against a catalogue of eight resource-waste smells: configuration patterns that are valid and functional but cause compute minutes to be consumed without contributing to the workflow's purpose.
 
@@ -230,6 +230,5 @@ One snapshot, `rq3/files/DefinitelyTyped__DefinitelyTyped__CI.yml`, contains a G
 
 ## Authors
 
-Ujjwal Raj, Vaibhav Mishra, Rishav Raj  
-Guide: Dr. Arvind Kumar  
+Ujjwal Raj, Vaibhav Mishra, Rishav Raj, Arvind Kumar  
 School of Computer Applications and Technology, Galgotias University
