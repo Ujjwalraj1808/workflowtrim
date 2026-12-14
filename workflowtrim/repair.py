@@ -568,16 +568,39 @@ def _skeleton(text):
             for job, cfg in ((wf.get("jobs") or {}).items()) if isinstance(cfg, dict)]
 
 
+ACTIONLINT_TIMEOUT = 60   # seconds for one file; real workflow files take well under a second
+
+
+class ActionlintError(RuntimeError):
+    """actionlint could not check a file (not installed, timed out, crashed, or unreadable output). The safety
+    check is then unknown, so the repair must not be offered; it is never counted as "no new error"."""
+
+
 @functools.lru_cache(maxsize=4096)
 def actionlint_errors(text):
     """Set of (kind, message) that actionlint reports for a workflow text.
-    Line numbers are left out because a repair shifts lines."""
+    Line numbers are left out because a repair shifts lines.
+    actionlint exits with 0 (no error) or 1 (errors found, listed on stdout); any other exit code, a timeout or
+    output that is not its JSON list raises ActionlintError instead of being read as "no errors"."""
     exe = shutil.which("actionlint") or shutil.which("actionlint", path=os.path.dirname(sys.executable))
     if exe is None:
-        raise RuntimeError("actionlint not found on PATH: pip install -r requirements.txt")
-    out = subprocess.run([exe, "-format", "{{json .}}", "-"], input=text, capture_output=True,  # nosec B603
-                         text=True, encoding="utf-8").stdout
-    return {(e["kind"], e["message"]) for e in json.loads(out or "[]")}
+        raise ActionlintError("actionlint not found on PATH: pip install -r requirements.txt")
+    try:
+        proc = subprocess.run([exe, "-format", "{{json .}}", "-"], input=text, capture_output=True,  # nosec B603
+                              text=True, encoding="utf-8", timeout=ACTIONLINT_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise ActionlintError(f"actionlint did not finish within {ACTIONLINT_TIMEOUT} s") from e
+    except OSError as e:
+        raise ActionlintError(f"actionlint could not be started: {e}") from e
+    if proc.returncode not in (0, 1):
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        raise ActionlintError(f"actionlint failed (exit code {proc.returncode})"
+                              + (f": {detail[0]}" if detail else ""))
+    try:
+        errors = json.loads(proc.stdout or "[]")
+        return {(e["kind"], e["message"]) for e in errors}
+    except (ValueError, TypeError, KeyError) as e:
+        raise ActionlintError("actionlint output could not be read") from e
 
 
 def check(original, fixed, applied):

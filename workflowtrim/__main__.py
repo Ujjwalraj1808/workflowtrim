@@ -92,7 +92,7 @@ def _run_remote(args):
 
 
 def _run_local(args):
-    from workflowtrim.repair import check, diff, repair  # imported late: needs ruamel.yaml and actionlint
+    from workflowtrim.repair import ActionlintError, check, diff, repair  # imported late: needs ruamel.yaml, actionlint
     failed_checks = False
     input_errors = False
     all_results = []
@@ -131,7 +131,10 @@ def _run_local(args):
             if not args.json:
                 print("\nNo automatic repair is proposed for this file.\n")
             continue
-        checks = check(text, fixed, applied)
+        try:
+            checks = check(text, fixed, applied)
+        except ActionlintError as e:
+            raise SystemExit(f"cannot check the repair of '{path}': {e}. No repair is proposed.") from e
         if not args.json:
             print("\nRepairs:", ", ".join(f"{s} ({loc})" for s, loc in applied))
             print("Checks :", "  ".join(f"{'OK  ' if v else 'FAIL '}{k}" for k, v in checks.items()))

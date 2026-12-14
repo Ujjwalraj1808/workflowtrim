@@ -25,6 +25,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   raised a traceback. Advisory findings get an `advisory` column and are no longer counted in "Smells found", the
   chart or the savings estimate (a file whose only S2 is an explicit `cancel-in-progress: false` was priced as
   waste). Tests: `tests/test_streamlit_app_v14.py` (they fail on the previous app).
+- actionlint: a missing binary, a run longer than 60 s, an exit code other than 0 or 1, or output that is not its
+  JSON list now raises `ActionlintError` (a `RuntimeError`). Before, a crash with empty output was read as "no
+  error", so the `no_new_actionlint_errors` check could pass without having run. The CLI turns the error into a
+  message (exit 1); the app offers no repair whose check could not run. Tests: `tests/test_actionlint_handling.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

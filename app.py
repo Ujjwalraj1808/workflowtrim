@@ -9,7 +9,7 @@ import requests
 import streamlit as st
 
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
-from workflowtrim.repair import check, diff, repair
+from workflowtrim.repair import ActionlintError, check, diff, repair
 from workflowtrim.rules import detect, is_advisory
 from workflowtrim.savings import estimate, job_timeouts
 
@@ -109,7 +109,11 @@ if st.button("Analyze", type="primary") and repo.strip():
         savings = None
         st.warning(f"Run history could not be read, so savings are not estimated and S1 is not repaired. "
                    f"{api_error_message(e, repo.strip())}")
-    repairs = build_repairs(repo.strip(), files, branch, savings.get("job_durations", {}) if savings else {})
+    try:
+        repairs = build_repairs(repo.strip(), files, branch, savings.get("job_durations", {}) if savings else {})
+    except ActionlintError as e:              # the safety check cannot run: offer no unchecked repair
+        repairs = {}
+        st.error(f"Repairs are not offered because their safety check could not run: {e}.")
 
     # a repair that fails any safety check is shown but not proposed
     repairable = sum(len(applied) for _, applied, checks in repairs.values() if all(checks.values()))
