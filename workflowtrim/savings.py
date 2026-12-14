@@ -13,6 +13,8 @@ closed), so jobs are required for correct durations.
       successful job durations)), needs MIN_SAMPLES successful jobs; the S1 repair writes the
       same value. Failed / cancelled / timed-out jobs longer than it
       = minutes beyond the timeout that it would have cut
+      (the study scripts use this per-file value; the repair offered by the CLI and the app uses
+      job_timeouts below, one value per job, so a long job is not cut by a value set by short jobs)
 
 S3, S4, S5 need extra data (commit file lists, fork runs, install-step times)
 and are not estimated here.
@@ -23,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 from .fetch import API, _get_with_backoff, _headers
+from .rules import parse
 
 TIMEOUT_MULTIPLIER = 1.5  # S1 timeout = multiplier x P95 successful job duration (RQ4: vary 1.25/1.5/2.0)
 MIN_SAMPLES = 20          # successful jobs needed before a timeout is derived
@@ -109,6 +112,58 @@ def timeouts_from_runs(completed, multiplier=TIMEOUT_MULTIPLIER):
         timeout = max(MIN_TIMEOUT, math.ceil(multiplier * p95))
         if timeout < GITHUB_DEFAULT_TIMEOUT:
             out[file] = timeout
+    return out
+
+
+def _timeout_minutes(minutes, multiplier=TIMEOUT_MULTIPLIER):
+    """Timeout for one job from the durations (minutes) of its successful runs, or None: too few samples,
+    or not below GitHub's 360-minute default. Same formula as timeouts_from_runs."""
+    if len(minutes) < MIN_SAMPLES:
+        return None
+    d = sorted(minutes)
+    timeout = max(MIN_TIMEOUT, math.ceil(multiplier * d[math.ceil(0.95 * len(d)) - 1]))
+    return timeout if timeout < GITHUB_DEFAULT_TIMEOUT else None
+
+
+def job_durations(runs, jobs_by_run):
+    """{file: {name of the job as GitHub reports it: [minutes of each successful run of that job]}}.
+    runs and jobs_by_run as for estimate_from_runs."""
+    out = {}
+    for run in runs:
+        file = run["path"].rsplit("/", 1)[-1]
+        for j in jobs_by_run.get(run["id"], []):
+            if j.get("conclusion") != "success" or not (j.get("started_at") and j.get("completed_at")):
+                continue
+            start, end = _ts(j["started_at"]), _ts(j["completed_at"])
+            if end > start:
+                out.setdefault(file, {}).setdefault(j.get("name", ""), []).append((end - start).total_seconds() / 60)
+    return out
+
+
+def job_timeouts(text, durations, multiplier=TIMEOUT_MULTIPLIER):
+    """{job key: timeout minutes} for the jobs of one workflow file (text), from that file's
+    job_durations()[file]. A job gets a timeout only from the runs of that job (all its matrix variants
+    together), never from other jobs of the file, and only with MIN_SAMPLES successful runs.
+    A reported name is assigned to the job whose display name (`name:` or the key) it equals; otherwise to
+    the one job whose name pattern it matches (expressions and matrix suffixes, see job_name_pattern).
+    Names that match more than one job are not used. Reusable-workflow jobs (`uses:`) cannot take a timeout."""
+    wf = parse(text)
+    jobs = wf.get("jobs") if wf else None
+    if not isinstance(jobs, dict):
+        return {}
+    display = {k: str(j.get("name") or k) for k, j in jobs.items() if isinstance(j, dict) and "uses" not in j}
+    patterns = {k: job_name_pattern(n) for k, n in display.items()}
+    samples = {k: [] for k in display}
+    for reported, minutes in durations.items():
+        exact = [k for k, n in display.items() if n == reported]
+        owners = exact or [k for k, p in patterns.items() if p.fullmatch(reported)]
+        if len(owners) == 1:
+            samples[owners[0]].extend(minutes)
+    out = {}
+    for k, m in samples.items():
+        t = _timeout_minutes(m, multiplier)
+        if t is not None:
+            out[k] = t
     return out
 
 
@@ -232,4 +287,6 @@ def estimate(repo, smells_by_file, days=90, max_runs=MAX_RUNS, progress=None):
             jobs_by_run[futures[fut]] = fut.result()
             if progress:
                 progress(i, len(runs))
-    return estimate_from_runs(runs, jobs_by_run, smells_by_file)
+    result = estimate_from_runs(runs, jobs_by_run, smells_by_file)
+    result["job_durations"] = job_durations(runs, jobs_by_run)   # for job_timeouts (per-job S1 repair)
+    return result

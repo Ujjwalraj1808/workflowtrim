@@ -5,10 +5,12 @@ Scan a GitHub repository (detect only):
 
 Scan one or more local workflow files, optionally preview the repair (the original is never changed):
     python -m workflowtrim --file ci.yml [--file other.yml] [--repair] [--write]
-                           [--target-repo owner/name] [--branch main] [--timeout 15] [--json]
+                           [--target-repo owner/name] [--branch main] [--timeout 15 | --job-timeout build=25]
+                           [--json]
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
-your own run history) repairs; without them those repairs are not made. --write saves <name>.repaired.yml next to
+your own run history) repairs; without them those repairs are not made. --job-timeout JOB=MINUTES (repeatable) sets
+the S1 timeout of one job; jobs without a value are left unchanged. --write saves <name>.repaired.yml next to
 the original and implies --repair. Exit code: 0 on success, 1 on usage or input errors (including a local file that
 is not valid workflow YAML), 2 when a repair fails one of its safety checks.
 """
@@ -32,6 +34,8 @@ def _build_parser():
     ap.add_argument("--repair", action="store_true", help="preview the automatic repair of local files (diff + checks)")
     ap.add_argument("--write", action="store_true", help="save <name>.repaired.yml next to each repaired local file")
     ap.add_argument("--timeout", type=int, help="minutes for the S1 repair (from your own run history)")
+    ap.add_argument("--job-timeout", dest="job_timeout", action="append", default=[], metavar="JOB=MINUTES",
+                    help="S1 timeout of one job (repeatable); the per-job alternative to --timeout")
     ap.add_argument("--branch", help="default branch name, enables the S6 repair")
     ap.add_argument("--target-repo", dest="target_repo", metavar="OWNER/NAME",
                     help="repository the local file belongs to, enables the S5 repair")
@@ -96,6 +100,16 @@ def _run_local(args):
         raise SystemExit(f"'{args.target_repo}' is not an owner/name repository")
     if args.timeout is not None and args.timeout < 1:
         raise SystemExit("--timeout must be a positive number of minutes")
+    timeout = args.timeout
+    if args.job_timeout:
+        if args.timeout is not None:
+            raise SystemExit("give either --timeout or --job-timeout, not both")
+        timeout = {}
+        for item in args.job_timeout:
+            job, sep, minutes = item.partition("=")
+            if not sep or not job.strip() or not minutes.strip().isdigit() or int(minutes) < 1:
+                raise SystemExit(f"--job-timeout '{item}': use JOB=MINUTES with a positive whole number")
+            timeout[job.strip()] = int(minutes)
     for path in args.file:
         try:
             text = _read_local(path)
@@ -112,7 +126,7 @@ def _run_local(args):
             _print_findings(results, f"{path}: {len(results)} finding(s)")
         if not (args.repair or args.write):
             continue
-        fixed, applied = repair(text, repo=args.target_repo, default_branch=args.branch, timeout=args.timeout)
+        fixed, applied = repair(text, repo=args.target_repo, default_branch=args.branch, timeout=timeout)
         if not applied:
             if not args.json:
                 print("\nNo automatic repair is proposed for this file.\n")

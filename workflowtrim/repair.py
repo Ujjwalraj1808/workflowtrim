@@ -157,11 +157,13 @@ def _flow_list(items):
 
 
 def s1(wf, timeout):
-    """timeout: minutes from the file's run history (savings.timeouts_from_runs)."""
+    """timeout: minutes for every job (one value, e.g. --timeout), or {job key: minutes} from the run history of
+    each job (savings.job_timeouts); with a mapping, a job without an entry is left unchanged."""
     out = []
     for name, job in _jobs(wf).items():
-        if "timeout-minutes" not in job:
-            _insert_after(job, "runs-on", "timeout-minutes", timeout)
+        minutes = timeout.get(name) if isinstance(timeout, dict) else timeout
+        if minutes and "timeout-minutes" not in job:
+            _insert_after(job, "runs-on", "timeout-minutes", minutes)
             out.append(("S1", name))
     return out
 
@@ -424,7 +426,8 @@ COMMENT_ABOUT_CANCEL = re.compile(r"#.*\b(concurrency|cancel-in-progress|cancell
 
 def repair(text, repo=None, default_branch=None, timeout=None, smells=None):
     """Apply all repairs, or only those in `smells` (e.g. {"S3"}). Returns (fixed_text, applied).
-    S1 needs timeout (minutes, from run history), S5 needs repo, S6 needs default_branch.
+    S1 needs timeout (minutes for all jobs, or {job key: minutes} from each job's run history),
+    S5 needs repo, S6 needs default_branch.
     Files that are not valid YAML are returned unchanged (the detector skips them too).
 
     Safety net (v0.10): the repaired file must keep the same jobs, steps, actions and commands. If the

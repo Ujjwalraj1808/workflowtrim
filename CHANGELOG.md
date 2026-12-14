@@ -8,6 +8,13 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   reported on stderr as "not analysed" and the command exits with 1. Before, it printed `0 finding(s)` and exited
   with 0, which looked like a clean file. Other files given in the same call are still scanned; `--json` output is
   unchanged. A repository scan lists such files on stderr. Tests: `tests/test_cli_invalid_yaml.py`.
+- S1 repair per job: the app derives each job's timeout from that job's own successful runs (1.5 x P95, at least
+  20 runs, matrix variants pooled) with `savings.job_durations` and `savings.job_timeouts`; a job without enough
+  runs gets no timeout. Before, one value per file was written into every job, so a long job in a file of short
+  jobs could be cut (24 jobs of 3 min and one of 45 min gave 10 min for all). `repair(timeout=...)` accepts
+  `{job: minutes}`; the CLI has `--job-timeout JOB=MINUTES`. The study functions `timeouts_from_runs` and
+  `estimate_from_runs` are unchanged (RQ4 `savings.csv` and the hold-out results are byte-identical), so the
+  savings estimate in the app still uses one timeout per file. Tests: `tests/test_s1_per_job.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

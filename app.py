@@ -11,7 +11,7 @@ import streamlit as st
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.repair import check, diff, repair
 from workflowtrim.rules import detect
-from workflowtrim.savings import estimate
+from workflowtrim.savings import estimate, job_timeouts
 
 SMELL_NAMES = {
     "S1": "Missing job timeout",
@@ -38,12 +38,14 @@ def analyze(repo):
     return files, df, branch
 
 
-def build_repairs(repo, files, branch, timeouts):
+def build_repairs(repo, files, branch, durations):
     """{file: (fixed_text, applied, checks)} for files with at least one fix.
-    timeouts: {file: minutes} from run history; S1 is repaired only for those files."""
+    durations: savings["job_durations"] ({file: {reported job name: [minutes]}}); S1 is repaired only for the
+    jobs with enough successful runs, each with its own timeout (savings.job_timeouts)."""
     repairs = {}
     for name, text in files:
-        fixed, applied = repair(text, repo=repo, default_branch=branch, timeout=timeouts.get(name))
+        timeouts = job_timeouts(text, durations.get(name, {}))
+        fixed, applied = repair(text, repo=repo, default_branch=branch, timeout=timeouts or None)
         if applied:
             repairs[name] = (fixed, applied, check(text, fixed, applied))
     return repairs
@@ -92,7 +94,7 @@ if st.button("Analyze", type="primary") and repo.strip():
     # sorted lists, not sets: set order changes between Python processes and would break the disk-cache key
     smells_by_file = df.groupby("file")["smell"].apply(lambda s: sorted(set(s))).to_dict()
     savings = cached_estimate(repo.strip(), smells_by_file, date.today().isoformat())
-    repairs = build_repairs(repo.strip(), files, branch, savings["timeouts"])
+    repairs = build_repairs(repo.strip(), files, branch, savings.get("job_durations", {}))
 
     # a repair that fails any safety check is shown but not proposed
     repairable = sum(len(applied) for _, applied, checks in repairs.values() if all(checks.values()))
@@ -114,7 +116,8 @@ if st.button("Analyze", type="primary") and repo.strip():
     st.subheader("Repairs")
     st.caption("S4 (path filter) and S7 (full clone) are reported but not repaired: paths-ignore can leave "
                "required checks pending, and removing the full history can break tools that need it. "
-               "S1 is repaired only where run history gives a timeout (1.5 × P95 of successful job durations).")
+               "S1 is repaired per job, only for jobs whose run history gives a timeout (1.5 × P95 of that job's "
+               "successful durations, at least 20 runs).")
     for name, text in files:
         if name not in repairs:
             continue
@@ -131,7 +134,8 @@ if st.button("Analyze", type="primary") and repo.strip():
 
     st.subheader("Savings (estimated)")
     st.caption(f"From {savings['runs']} completed runs ({savings['from']} to {savings['to']}), job-level timing. "
-               "Only S1 and S2 are estimated from run history; cost uses GitHub-hosted runner rates by OS.")
+               "Only S1 and S2 are estimated from run history; cost uses GitHub-hosted runner rates by OS. "
+               "The S1 estimate still uses one timeout per file, not the per-job value of the repair.")
     s1, s2 = savings["S1"], savings["S2"]
     st.dataframe(pd.DataFrame([
         ("S2", "Pull-request job-minutes cancel-in-progress would have stopped", s2["overlaps"], s2["minutes"],
