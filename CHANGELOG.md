@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.4 development (not released)
+
+The detector, the repairs, the savings estimator and all study scripts are unchanged, so no published result changes.
+
+- CLI: a local file that is not valid workflow YAML (syntax error, or a top level that is not a mapping) is now
+  reported on stderr as "not analysed" and the command exits with 1. Before, it printed `0 finding(s)` and exited
+  with 0, which looked like a clean file. Other files given in the same call are still scanned; `--json` output is
+  unchanged. A repository scan lists such files on stderr. Tests: `tests/test_cli_invalid_yaml.py`.
+
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
 Not a release. The published v1.0-v1.2 results and their Zenodo archives are unchanged.

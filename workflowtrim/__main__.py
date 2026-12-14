@@ -9,8 +9,8 @@ Scan one or more local workflow files, optionally preview the repair (the origin
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
 your own run history) repairs; without them those repairs are not made. --write saves <name>.repaired.yml next to
-the original and implies --repair. Exit code: 0 on success, 1 on usage or input errors, 2 when a repair
-fails one of its safety checks.
+the original and implies --repair. Exit code: 0 on success, 1 on usage or input errors (including a local file that
+is not valid workflow YAML), 2 when a repair fails one of its safety checks.
 """
 import argparse
 import json
@@ -20,7 +20,7 @@ import sys
 import requests
 
 from workflowtrim.fetch import fetch_workflows, valid_repo
-from workflowtrim.rules import detect, is_advisory
+from workflowtrim.rules import detect, is_advisory, parse
 
 
 def _build_parser():
@@ -49,6 +49,12 @@ def _scan(name, text, repo):
             for s, loc, msg in detect(text)]
 
 
+def _unparseable(text):
+    """True when the detector cannot analyse the text (YAML syntax error, or the top level is not a mapping).
+    `detect` returns no findings for such a file, which must not be reported as a clean file."""
+    return parse(text) is None
+
+
 def _print_findings(results, header):
     print(header + "\n")
     for r in results:
@@ -71,6 +77,9 @@ def _run_remote(args):
         print(f"{repo}: no workflow files found")
         return 0
     results = [r for name, text in files for r in _scan(name, text, repo)]
+    skipped = [name for name, text in files if _unparseable(text)]
+    if skipped:
+        print(f"Not analysed (not valid workflow YAML): {', '.join(skipped)}", file=sys.stderr)
     if args.json:
         print(json.dumps(results, indent=2))
     else:
@@ -81,6 +90,7 @@ def _run_remote(args):
 def _run_local(args):
     from workflowtrim.repair import check, diff, repair  # imported late: needs ruamel.yaml and actionlint
     failed_checks = False
+    input_errors = False
     all_results = []
     if args.target_repo and not valid_repo(args.target_repo):
         raise SystemExit(f"'{args.target_repo}' is not an owner/name repository")
@@ -91,6 +101,11 @@ def _run_local(args):
             text = _read_local(path)
         except (OSError, UnicodeDecodeError) as e:
             raise SystemExit(f"cannot read '{path}': {e}") from e
+        if _unparseable(text):
+            input_errors = True
+            print(f"{path}: not analysed: the file is not valid workflow YAML (syntax error, or the top level "
+                  "is not a mapping). Fix the file and run again.", file=sys.stderr)
+            continue
         results = _scan(path, text, args.target_repo)
         all_results.extend(results)
         if not args.json:
@@ -121,7 +136,7 @@ def _run_local(args):
             print("Preview only. Add --write to save the repaired file next to the original.\n")
     if args.json:
         print(json.dumps(all_results, indent=2))
-    return 2 if failed_checks else 0
+    return 2 if failed_checks else (1 if input_errors else 0)
 
 
 def main(argv=None):
