@@ -10,7 +10,7 @@ import streamlit as st
 
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.repair import check, diff, repair
-from workflowtrim.rules import detect
+from workflowtrim.rules import detect, is_advisory
 from workflowtrim.savings import estimate, job_timeouts
 
 SMELL_NAMES = {
@@ -25,16 +25,32 @@ SMELL_NAMES = {
 }
 
 
+def api_error_message(e, repo):
+    """User-facing text for an error of the GitHub API (HTTPError, network error, or the SystemExit that
+    fetch and savings raise when the rate limit is exhausted)."""
+    if isinstance(e, requests.HTTPError):
+        status = e.response.status_code if e.response is not None else "?"
+        hint = " Set the GITHUB_TOKEN environment variable and restart the app." if status in (401, 403) else ""
+        return f"GitHub API error {status} for {repo}.{hint}"
+    if isinstance(e, requests.RequestException):
+        return f"Network error while contacting the GitHub API: {e}"
+    return str(e)
+
+
+API_ERRORS = (requests.RequestException, SystemExit)
+
+
 def analyze(repo):
     """Returns (files, findings_df, default_branch).
-    findings_df columns: file, smell, name, location, message."""
+    findings_df columns: file, smell, name, location, message, advisory. Advisory findings mark a deliberate
+    developer choice (e.g. an explicit cancel-in-progress: false); they are shown but not counted as waste."""
     files = fetch_workflows(repo)
     r = requests.get(f"{API}/repos/{repo}", headers=_headers(), timeout=30)
     r.raise_for_status()
     branch = r.json().get("default_branch")
-    rows = [(name, smell, SMELL_NAMES[smell], loc, msg)
+    rows = [(name, smell, SMELL_NAMES[smell], loc, msg, is_advisory(msg))
             for name, text in files for smell, loc, msg in detect(text)]
-    df = pd.DataFrame(rows, columns=["file", "smell", "name", "location", "message"])
+    df = pd.DataFrame(rows, columns=["file", "smell", "name", "location", "message", "advisory"])
     return files, df, branch
 
 
@@ -57,10 +73,11 @@ def cached_estimate(repo, smells_by_file, day):
     (survives a Streamlit restart). The progress bar lives inside: Streamlit's cache
     cannot update an element created outside the cached function."""
     bar = st.progress(0, text="Reading run history...")
-    savings = estimate(repo, smells_by_file, days=90,
-                       progress=lambda i, n: bar.progress(i / n, text=f"Reading jobs of run {i}/{n}..."))
-    bar.empty()
-    return savings
+    try:
+        return estimate(repo, smells_by_file, days=90,
+                        progress=lambda i, n: bar.progress(i / n, text=f"Reading jobs of run {i}/{n}..."))
+    finally:
+        bar.empty()                        # also when the API fails (errors are not cached)
 
 
 st.set_page_config(page_title="WorkflowTrim", layout="wide")
@@ -75,39 +92,41 @@ if st.button("Analyze", type="primary") and repo.strip():
     with st.spinner(f"Fetching workflows of {repo}..."):
         try:
             files, df, branch = analyze(repo.strip())
-        except requests.HTTPError as e:
-            status = e.response.status_code if e.response is not None else "?"
-            hint = " Set the GITHUB_TOKEN environment variable and restart the app." if status in (401, 403) else ""
-            st.error(f"GitHub API error {status} for {repo.strip()}.{hint}")
-            st.stop()
-        except requests.RequestException as e:
-            st.error(f"Network error while contacting the GitHub API: {e}")
-            st.stop()
-        except SystemExit as e:               # fetch_workflows signals an exhausted rate limit this way
-            st.error(str(e))
+        except API_ERRORS as e:               # SystemExit: fetch_workflows signals an exhausted rate limit this way
+            st.error(api_error_message(e, repo.strip()))
             st.stop()
 
     if not files:
         st.warning("No workflow files found in .github/workflows/")
         st.stop()
 
+    waste = df[~df["advisory"]]               # advisory findings are deliberate choices: not counted, not priced
     # sorted lists, not sets: set order changes between Python processes and would break the disk-cache key
-    smells_by_file = df.groupby("file")["smell"].apply(lambda s: sorted(set(s))).to_dict()
-    savings = cached_estimate(repo.strip(), smells_by_file, date.today().isoformat())
-    repairs = build_repairs(repo.strip(), files, branch, savings.get("job_durations", {}))
+    smells_by_file = waste.groupby("file")["smell"].apply(lambda s: sorted(set(s))).to_dict()
+    try:
+        savings = cached_estimate(repo.strip(), smells_by_file, date.today().isoformat())
+    except API_ERRORS as e:                   # run history is optional: findings and most repairs still work
+        savings = None
+        st.warning(f"Run history could not be read, so savings are not estimated and S1 is not repaired. "
+                   f"{api_error_message(e, repo.strip())}")
+    repairs = build_repairs(repo.strip(), files, branch, savings.get("job_durations", {}) if savings else {})
 
     # a repair that fails any safety check is shown but not proposed
     repairable = sum(len(applied) for _, applied, checks in repairs.values() if all(checks.values()))
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Workflow files", len(files))
-    c2.metric("Smells found", len(df))
+    c2.metric("Smells found", len(waste), help=f"Plus {len(df) - len(waste)} advisory finding(s): deliberate "
+              "choices that are listed but not counted as waste.")
     c3.metric("Auto-repairable", repairable)
-    c4.metric(f"Est. waste ({savings['runs']} runs)", f"${savings['cost_usd']}", f"{savings['minutes']:.0f} min")
+    if savings:
+        c4.metric(f"Est. waste ({savings['runs']} runs)", f"${savings['cost_usd']}", f"{savings['minutes']:.0f} min")
+    else:
+        c4.metric("Est. waste", "n/a")
 
     left, right = st.columns([1, 2])
     with left:
         st.subheader("Smells by type")
-        counts = df["smell"].value_counts().reindex(SMELL_NAMES.keys(), fill_value=0)
+        counts = waste["smell"].value_counts().reindex(SMELL_NAMES.keys(), fill_value=0)
         st.bar_chart(counts)
     with right:
         st.subheader("Findings")
@@ -132,6 +151,8 @@ if st.button("Analyze", type="primary") and repo.strip():
             else:
                 st.warning("Not proposed: this repair failed a safety check, so the file should be fixed by hand.")
 
+    if not savings:
+        st.stop()
     st.subheader("Savings (estimated)")
     st.caption(f"From {savings['runs']} completed runs ({savings['from']} to {savings['to']}), job-level timing. "
                "Only S1 and S2 are estimated from run history; cost uses GitHub-hosted runner rates by OS. "

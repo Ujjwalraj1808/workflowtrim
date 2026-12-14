@@ -20,6 +20,11 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   eight smells: job timeout, cancellation of superseded pull-request runs, pip cache, `paths-ignore` for Markdown
   and `docs/`, shallow checkout, read-only `permissions`. The 6 tests that need the private validation key are
   skipped there.
+- Streamlit app: a failure while reading the run history (HTTP error, network error, exhausted rate limit) is now
+  a warning; findings and the repairs that need no run history are still shown, and savings show "n/a". Before, it
+  raised a traceback. Advisory findings get an `advisory` column and are no longer counted in "Smells found", the
+  chart or the savings estimate (a file whose only S2 is an explicit `cancel-in-progress: false` was priced as
+  waste). Tests: `tests/test_streamlit_app_v14.py` (they fail on the previous app).
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
