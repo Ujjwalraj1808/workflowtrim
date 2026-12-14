@@ -1,0 +1,56 @@
+# CI of WorkflowTrim itself: tests, lint, security scan, dependency audit, and WorkflowTrim run on this file.
+# The workflow is written to have none of the eight resource-waste smells (the last step checks that).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: python -m pip install -r requirements.txt ruff bandit pip-audit
+
+      - name: Tests
+        run: python -m pytest -q
+
+      - name: Lint (ruff)
+        run: python -m ruff check .
+
+      - name: Security scan (bandit)
+        run: python -m bandit -q -r workflowtrim app.py
+
+      - name: Dependency audit (pip-audit)
+        run: python -m pip_audit -r requirements.txt
+
+      - name: WorkflowTrim on its own workflow
+        run: |
+          python -m workflowtrim --file .github/workflows/ci.yml --json > own_findings.json
+          python - <<'PY'
+          import json
+          findings = [f for f in json.load(open("own_findings.json")) if not f["advisory"]]
+          for f in findings:
+              print(f"{f['smell']} {f['location']}: {f['message']}")
+          raise SystemExit(1 if findings else 0)
+          PY

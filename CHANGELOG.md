@@ -15,6 +15,11 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   `{job: minutes}`; the CLI has `--job-timeout JOB=MINUTES`. The study functions `timeouts_from_runs` and
   `estimate_from_runs` are unchanged (RQ4 `savings.csv` and the hold-out results are byte-identical), so the
   savings estimate in the app still uses one timeout per file. Tests: `tests/test_s1_per_job.py`.
+- CI for this repository (`.github/workflows/ci.yml`): pytest, ruff, bandit, pip-audit on `requirements.txt`, and
+  WorkflowTrim run on the workflow itself (the job fails on any non-advisory finding). The workflow has none of the
+  eight smells: job timeout, cancellation of superseded pull-request runs, pip cache, `paths-ignore` for Markdown
+  and `docs/`, shallow checkout, read-only `permissions`. The 6 tests that need the private validation key are
+  skipped there.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
