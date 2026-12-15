@@ -10,7 +10,7 @@ Scan one or more local workflow files, optionally preview the repair (the origin
     python -m workflowtrim --file ci.yml [--file other.yml] [--dir .github/workflows] [--repair] [--write]
                            [--target-repo owner/name] [--branch main] [--timeout 15 | --job-timeout build=25]
                            [--json] [--sarif out.sarif] [--fail-on finding|any] [-v | -vv]
-    python -m workflowtrim [--gitlab .gitlab-ci.yml] [--jenkins Jenkinsfile]
+    python -m workflowtrim [--gitlab .gitlab-ci.yml] [--jenkins Jenkinsfile] [--repair] [--write] [--timeout 30]
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
 your own run history) repairs; without them those repairs are not made. --job-timeout JOB=MINUTES (repeatable) sets
@@ -26,8 +26,9 @@ change since the previous scan of the same repository or folder on stderr; --sho
 --pr previews a pull request (one commit on a new branch, into the default branch) with the repairs that pass every
 safety check; --create-pr opens it as a draft (--no-draft: a normal one). Nothing is ever merged or written to the
 default branch. With --savings, S1 is fixed too.
---gitlab FILE and --jenkins FILE scan a .gitlab-ci.yml or Jenkinsfile for the same kinds of waste (experimental,
-detect-only, not part of the study); --json, --sarif, --fail-on and --history work with them too.
+--gitlab FILE and --jenkins FILE scan a .gitlab-ci.yml or Jenkinsfile for the same kinds of waste; --repair / --write
+add the safe fixes (lines are only inserted), with --timeout / --job-timeout for S1. Experimental, not part of the
+study. --json, --sarif, --fail-on and --history work with them too.
 -v shows progress on stderr, -vv also API calls and timings.
 Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
@@ -58,9 +59,9 @@ def _build_parser():
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--gitlab", action="extend", nargs="+", default=[], metavar="PATH",
-                    help="GitLab CI file(s) to scan (experimental, detect-only)")
+                    help="GitLab CI file(s) to scan or repair (experimental)")
     ap.add_argument("--jenkins", action="extend", nargs="+", default=[], metavar="PATH",
-                    help="Jenkinsfile(s) to scan (experimental, detect-only)")
+                    help="Jenkinsfile(s) to scan or repair (experimental)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
     ap.add_argument("--savings", action="store_true",
                     help="repository scan: estimate wasted job-minutes and cost (S1, S2) from the run history")
@@ -289,10 +290,44 @@ def _run_remote(args):
     return 3 if _fails(results, args.fail_on) else 0
 
 
-def _scan_other(args, results_so_far):
-    """--gitlab / --jenkins: detect-only. Returns True when a file could not be analysed."""
+def _repair_other(args, system, path, text, timeout):
+    """--repair / --write of one GitLab or Jenkins file. Returns True when a safety check failed."""
+    from workflowtrim import other_repair
+    from workflowtrim.repair import diff
+    repair_fn, check_fn = ((other_repair.repair_gitlab, other_repair.check_gitlab) if system == "GitLab CI"
+                           else (other_repair.repair_jenkins, other_repair.check_jenkins))
+    fixed, applied, left = repair_fn(text, timeout=timeout)
+    out = sys.stderr if args.json else sys.stdout
+    for smell, loc, reason in left:
+        print(f"Not repaired: {smell} ({loc}): {reason}", file=out)
+    if not applied:
+        print("No automatic repair is proposed for this file.\n", file=out)
+        return False
+    checks = check_fn(text, fixed, applied)
+    if not args.json:
+        print("\nRepairs:", ", ".join(f"{s} ({loc})" for s, loc in applied))
+        print("Checks :", "  ".join(f"{'OK  ' if v else 'FAIL '}{k}" for k, v in checks.items()))
+        print("\n" + diff(text, fixed, os.path.basename(path)))
+    if not all(checks.values()):
+        print("A safety check failed: do NOT use this repair; fix the file by hand.", file=sys.stderr)
+        return True
+    if args.write:
+        root, ext = os.path.splitext(path)
+        saved = f"{root}.repaired{ext}" if ext else f"{path}.repaired"
+        with open(saved, "w", encoding="utf-8", newline="") as fh:
+            fh.write(fixed)
+        print(f"Saved: {saved}  (the original file is unchanged)", file=out)
+    elif not args.json:
+        print("Preview only. Add --write to save the repaired file next to the original.\n")
+    print(f"Validate it with the {'GitLab CI Lint' if system == 'GitLab CI' else 'Jenkins declarative linter'} "
+          "before use (no offline linter).", file=out)
+    return False
+
+
+def _scan_other(args, results_so_far, timeout=None):
+    """--gitlab / --jenkins. Returns (a file could not be analysed, a repair failed a safety check)."""
     from workflowtrim.other_ci import detect_gitlab, detect_jenkins
-    bad = False
+    bad = failed = False
     for system, detect_fn, paths in (("GitLab CI", detect_gitlab, args.gitlab), ("Jenkins", detect_jenkins, args.jenkins)):
         for path in paths:
             try:
@@ -309,7 +344,9 @@ def _scan_other(args, results_so_far):
             results_so_far.extend(results)
             if not args.json:
                 _print_findings(results, f"{path}: {len(results)} finding(s)  [{system}, experimental]")
-    return bad
+            if args.repair or args.write:
+                failed = _repair_other(args, system, path, text, timeout) or failed
+    return bad, failed
 
 
 def _run_local(args):
@@ -376,7 +413,8 @@ def _run_local(args):
             print(f"Saved: {out}  (the original file is unchanged)", file=sys.stderr if args.json else sys.stdout)
         elif not args.json:
             print("Preview only. Add --write to save the repaired file next to the original.\n")
-    input_errors = _scan_other(args, all_results) or input_errors
+    bad, failed = _scan_other(args, all_results, timeout)
+    input_errors, failed_checks = bad or input_errors, failed or failed_checks
     if args.json:
         print(json.dumps(all_results, indent=2))
     if args.history:
@@ -478,8 +516,6 @@ def _main(argv=None):
     _setup_logging(args.verbose)
     if args.repo and (args.file or args.dir or args.gitlab or args.jenkins):
         ap.error("give either a GitHub repository or --file / --dir / --gitlab / --jenkins, not both")
-    if (args.repair or args.write) and (args.gitlab or args.jenkins) and not (args.file or args.dir):
-        ap.error("--repair / --write are for GitHub Actions files; --gitlab and --jenkins are detect-only")
     if args.savings and not args.repo:
         ap.error("--savings needs a GitHub repository (owner/name): it reads the run history")
     if args.prices and not args.savings:

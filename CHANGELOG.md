@@ -85,7 +85,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   Data API. It never writes to the default branch or merges, opens no second pull request while one of its own is
   open, and deletes its branch if the pull request fails. With `--savings`, S1 is repaired per job. Tests:
   `tests/test_pull_request.py` (fake GitHub).
-- GitLab CI and Jenkins, detect-only and experimental: `--gitlab FILE`, `--jenkins FILE` (`workflowtrim/other_ci.py`).
+- GitLab CI and Jenkins repair (`--repair` / `--write`, `workflowtrim/other_repair.py`): inserts lines only; S1, S2,
+  S3 (GitLab) and S8, with deployment-like jobs never made cancellable. Not validated by the systems' own linters.
+  Tests: `tests/test_other_repair.py`.
+- GitLab CI and Jenkins detection, experimental: `--gitlab FILE`, `--jenkins FILE` (`workflowtrim/other_ci.py`).
   Heuristics translated from the smell catalogue, not evaluated on a labelled data set and not part of the study.
   Tests: `tests/test_other_ci.py`.
 

@@ -142,14 +142,14 @@ The files are read at the current commit of the default branch; only files whose
 
 The token in `GITHUB_TOKEN` must be allowed to change workflow files: a fine-grained token with Contents, Pull requests and Workflows set to Read and write for that repository, or a classic token with the `repo` and `workflow` scopes. The `GITHUB_TOKEN` of a GitHub Actions run cannot change workflow files, so this runs from your own machine.
 
-## GitLab CI and Jenkins (experimental, detect-only)
+## GitLab CI and Jenkins (experimental)
 
 ```
 python -m workflowtrim --gitlab .gitlab-ci.yml
 python -m workflowtrim --jenkins Jenkinsfile
 ```
 
-The same kinds of waste, translated to each system. Nothing is repaired. These checks have **not been evaluated on a labelled data set** and are not part of the WorkflowTrim study, which covers GitHub Actions only. `--json`, `--sarif`, `--fail-on` and `--history` work with them.
+The same kinds of waste, translated to each system. These checks have **not been evaluated on a labelled data set** and are not part of the WorkflowTrim study, which covers GitHub Actions only. `--json`, `--sarif`, `--fail-on` and `--history` work with them.
 
 | Smell | GitLab CI | Jenkins |
 |---|---|---|
@@ -160,6 +160,24 @@ The same kinds of waste, translated to each system. Nothing is repaired. These c
 | S6 | branch and merge-request pipelines for one commit | not checked |
 | S7 | `GIT_DEPTH: 0` | `shallow: false` |
 | S8 | artifacts without `expire_in` | artifacts archived without `buildDiscarder` |
+
+### Repair
+
+```
+python -m workflowtrim --gitlab .gitlab-ci.yml --repair --timeout 30
+python -m workflowtrim --jenkins Jenkinsfile --write --timeout 30
+```
+
+`--repair` previews the diff; `--write` saves `.gitlab-ci.repaired.yml` / `Jenkinsfile.repaired` and leaves the original unchanged. Lines are only inserted, so comments and formatting stay. Take `--timeout` (or, for GitLab, `--job-timeout JOB=MINUTES`) from your own run history.
+
+| Fix | GitLab CI | Jenkins (declarative only) |
+|---|---|---|
+| S1 | `timeout:` per job | `timeout(...)` option |
+| S2 | `interruptible: true`, never on deployment-like jobs | `disableConcurrentBuilds(abortPrevious: true)`, not if the file deploys or waits for input |
+| S3 | `cache:` for npm, pip and Gradle jobs | none |
+| S8 | `expire_in: 1 week` | `buildDiscarder` that trims old artifacts only |
+
+S4, S6 and S7 are left to you, with the reason printed, because a fix could stop jobs from running or break a build. There is no offline linter for either system, so validate a repaired file with GitLab's CI Lint or the Jenkins declarative linter before using it.
 
 Files pulled in with GitLab `include:` cannot be seen, so findings that they could settle are advisory. Jenkins files are read as text (comments and strings ignored), so shared libraries are not followed.
 

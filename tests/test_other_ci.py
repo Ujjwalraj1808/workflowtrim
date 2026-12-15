@@ -162,7 +162,7 @@ def test_cli_text_sarif_history_and_bad_file(tmp_path, capsys):
     assert main(["--jenkins", jf, "--history", db]) == 0
 
 
-@pytest.mark.parametrize("argv", [["o/r", "--gitlab", "x"], ["--jenkins", "x", "--repair"]])
+@pytest.mark.parametrize("argv", [["o/r", "--gitlab", "x"]])
 def test_cli_usage_errors(argv):
     with pytest.raises(SystemExit):
         main(argv)
