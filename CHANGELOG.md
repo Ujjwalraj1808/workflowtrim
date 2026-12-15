@@ -2,6 +2,8 @@
 
 ## v1.4 development (not released)
 
+v1.4 development by Ujjwal Raj.
+
 The detector, the repairs, the savings estimator and all study scripts are unchanged, so no published result changes.
 
 - CLI: a local file that is not valid workflow YAML (syntax error, or a top level that is not a mapping) is now

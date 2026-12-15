@@ -412,3 +412,5 @@ One snapshot, `rq3/files/DefinitelyTyped__DefinitelyTyped__CI.yml`, contains a G
 
 Ujjwal Raj, Vaibhav Mishra, Rishav Raj, Arvind Kumar  
 School of Computer Applications and Technology, Galgotias University
+
+Project idea and lead: Ujjwal Raj. The v1.4 development (packaging, GitHub Action, pull request creation, GitLab CI and Jenkins support, security rules, web app pages, documentation and demo) is by Ujjwal Raj.
