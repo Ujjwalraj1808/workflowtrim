@@ -9,8 +9,9 @@ import requests
 import streamlit as st
 
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
+from workflowtrim.lines import detect_with_lines
 from workflowtrim.repair import ActionlintError, check, diff, repair
-from workflowtrim.rules import detect, is_advisory
+from workflowtrim.rules import is_advisory
 from workflowtrim.savings import estimate, job_timeouts
 
 SMELL_NAMES = {
@@ -42,15 +43,15 @@ API_ERRORS = (requests.RequestException, SystemExit)
 
 def analyze(repo):
     """Returns (files, findings_df, default_branch).
-    findings_df columns: file, smell, name, location, message, advisory. Advisory findings mark a deliberate
+    findings_df columns: file, line, smell, name, location, message, advisory. Advisory findings mark a deliberate
     developer choice (e.g. an explicit cancel-in-progress: false); they are shown but not counted as waste."""
     files = fetch_workflows(repo)
     r = requests.get(f"{API}/repos/{repo}", headers=_headers(), timeout=30)
     r.raise_for_status()
     branch = r.json().get("default_branch")
-    rows = [(name, smell, SMELL_NAMES[smell], loc, msg, is_advisory(msg))
-            for name, text in files for smell, loc, msg in detect(text)]
-    df = pd.DataFrame(rows, columns=["file", "smell", "name", "location", "message", "advisory"])
+    rows = [(name, line, smell, SMELL_NAMES[smell], loc, msg, is_advisory(msg))
+            for name, text in files for smell, loc, msg, line in detect_with_lines(text)]
+    df = pd.DataFrame(rows, columns=["file", "line", "smell", "name", "location", "message", "advisory"])
     return files, df, branch
 
 

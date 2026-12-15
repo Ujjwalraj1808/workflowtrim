@@ -22,7 +22,8 @@ import sys
 import requests
 
 from workflowtrim.fetch import fetch_workflows, valid_repo
-from workflowtrim.rules import detect, is_advisory, parse
+from workflowtrim.lines import detect_with_lines
+from workflowtrim.rules import is_advisory, parse
 
 
 def _build_parser():
@@ -49,8 +50,9 @@ def _read_local(path):
 
 
 def _scan(name, text, repo):
-    return [{"repo": repo, "file": name, "smell": s, "location": loc, "message": msg, "advisory": is_advisory(msg)}
-            for s, loc, msg in detect(text)]
+    """Findings of one file as dicts; `line` is the 1-based line of the job or trigger key (None if not found)."""
+    return [{"repo": repo, "file": name, "smell": s, "location": loc, "message": msg, "advisory": is_advisory(msg),
+             "line": line} for s, loc, msg, line in detect_with_lines(text)]
 
 
 def _unparseable(text):
@@ -62,7 +64,8 @@ def _unparseable(text):
 def _print_findings(results, header):
     print(header + "\n")
     for r in results:
-        print(f"{r['smell']}  {r['file']:<28} {r['location']:<20} {r['message']}")
+        where = f"{r['file']}:{r['line']}" if r["line"] else r["file"]
+        print(f"{r['smell']}  {where:<32} {r['location']:<20} {r['message']}")
 
 
 def _run_remote(args):

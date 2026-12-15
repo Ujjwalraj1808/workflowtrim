@@ -33,6 +33,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   `GRADLE_CACHE_ACTIONS`); `rules.py` and `repair.py` had their own copies. No behaviour change: on all 9,128 RQ3
   snapshot files the findings, the repaired texts and the applied repairs are identical before and after. The two
   S3 tests (detector `SETUP_INSTALL`, repair `_cache_input`) stay separate on purpose: the repair is stricter.
+- Line numbers: `workflowtrim.lines.detect_with_lines` adds the 1-based line of the job key (S1, S3, S7, S8), of
+  the `pull_request` (S2) or `schedule` (S5) trigger, or of the trigger in the location (S4, S6). The CLI prints
+  `file:line` and its JSON has a `line` field; the app has a `line` column. `detect` is unchanged. On the 9,128
+  RQ3 snapshot files every one of the 24,551 findings gets a line. Tests: `tests/test_lines.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
