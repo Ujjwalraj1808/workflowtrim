@@ -2,6 +2,7 @@
 
 Scan a GitHub repository (detect only):
     python -m workflowtrim owner/repo [--json] [--savings [--days 90] [--max-runs 300] [--prices prices.json]]
+                           [--pr | --create-pr [--no-draft]]
 --savings also estimates the job-minutes and cost that S1 and S2 wasted, per job, from the run history (set
 GITHUB_TOKEN: it reads one page per run). With --json the output is then {"findings": [...], "savings": {...}}.
 
@@ -21,6 +22,9 @@ which should be the repository root). Works with a repository scan too.
 are such findings, so it can fail a CI job; without it, findings do not change the exit code.
 --history FILE stores the counts of each scan (and the --savings estimate) in a local SQLite file and prints the
 change since the previous scan of the same repository or folder on stderr; --show-history lists the stored scans.
+--pr previews a pull request (one commit on a new branch, into the default branch) with the repairs that pass every
+safety check; --create-pr opens it as a draft (--no-draft: a normal one). Nothing is ever merged or written to the
+default branch. With --savings, S1 is fixed too.
 -v shows progress on stderr, -vv also API calls and timings.
 Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
@@ -61,6 +65,11 @@ def _build_parser():
                     help="store the counts of each scan in this SQLite file and show the change since the last one")
     ap.add_argument("--show-history", action="store_true", dest="show_history",
                     help="print the scans stored in --history (of the given repository or folder, else all); no scan")
+    ap.add_argument("--pr", action="store_true",
+                    help="repository scan: preview a pull request with the repairs that pass every safety check")
+    ap.add_argument("--create-pr", action="store_true", dest="create_pr",
+                    help="open that pull request (a draft, from a new branch; needs GITHUB_TOKEN, see README)")
+    ap.add_argument("--no-draft", action="store_true", dest="no_draft", help="with --create-pr: a normal pull request")
     ap.add_argument("--version", action="version", version=f"workflowtrim {__version__}")
     ap.add_argument("--verbose", "-v", action="count", default=0,
                     help="show progress on stderr (-v); -vv also shows API calls and timings")
@@ -195,6 +204,39 @@ def _show_history(args, target):
     return 0
 
 
+def _pull_request(args, savings):
+    """--pr: preview the pull request with the checked repairs; --create-pr: open it (draft unless --no-draft)."""
+    from workflowtrim import pr
+    from workflowtrim.repair import ActionlintError, diff
+    try:
+        p = pr.plan(args.repo, savings["job_durations"] if savings else None)
+    except ActionlintError as e:
+        raise SystemExit(f"cannot check the repairs: {e}. No pull request is proposed.") from e
+    except pr.PRError as e:
+        raise SystemExit(f"pull request: {e}") from e
+    print(f"\nPull request {'' if args.create_pr else 'preview '}for {p.repo} (into {p.default_branch} at {p.base_sha[:7]})")
+    for c in p.changes:
+        state = "checks OK" if c.ok else "NOT included, failed: " + ", ".join(k for k, v in c.checks.items() if not v)
+        print(f"  {c.path}: {', '.join(f'{s} ({loc})' for s, loc in c.applied)}  [{state}]")
+    if not args.savings:
+        print("  S1 is fixed only with --savings, which takes each job's timeout from its run history.")
+    if not p.ready:
+        print("  No repair passed every safety check: nothing to propose.")
+        return
+    if not args.create_pr:
+        for c in p.ready:
+            print("\n" + diff(c.original, c.fixed, c.path))
+        print(f"Title: {pr.title(p)}\n\n{pr.body(p)}\n")
+        print("This is a preview: nothing was written. Add --create-pr to open it as a draft pull request "
+              "(GITHUB_TOKEN must be allowed to change workflow files, see README).")
+        return
+    try:
+        url = pr.create(p, draft=not args.no_draft)
+    except pr.PRError as e:
+        raise SystemExit(f"pull request not opened: {e}") from e
+    print(f"\n{'Draft pull' if not args.no_draft else 'Pull'} request opened: {url}")
+
+
 def _run_remote(args):
     repo = args.repo
     if not valid_repo(repo):
@@ -233,6 +275,8 @@ def _run_remote(args):
             _print_savings(savings)
     if args.history:
         _record(args, args.target, len(files) - len(skipped), results, savings)
+    if args.pr:
+        _pull_request(args, savings)
     if args.sarif:
         _write_sarif(args.sarif, results, remote=True)
     return 3 if _fails(results, args.fail_on) else 0
@@ -409,6 +453,16 @@ def _main(argv=None):
         ap.error("--prices is used with --savings")
     if args.days < 1 or args.max_runs < 1:
         ap.error("--days and --max-runs must be positive")
+    if args.create_pr:
+        args.pr = True
+    if args.pr and not args.repo:
+        ap.error("--pr / --create-pr need a GitHub repository (owner/name); for local files use --repair / --write")
+    if args.pr and args.json:
+        ap.error("--pr / --create-pr print a preview or a link, not JSON")
+    if args.no_draft and not args.create_pr:
+        ap.error("--no-draft is used with --create-pr")
+    if args.create_pr and not os.environ.get("GITHUB_TOKEN"):
+        ap.error("--create-pr needs GITHUB_TOKEN (a token that may change workflow files, see README)")
     if args.show_history and not args.history:
         ap.error("--show-history needs --history FILE")
     # the name under which scans are stored: the repository, else the folders (or files) as absolute paths

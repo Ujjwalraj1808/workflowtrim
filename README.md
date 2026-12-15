@@ -128,6 +128,20 @@ S3  tests.yaml                   tests                actions/setup-python witho
 S4  pre-commit.yaml              on.push              no paths / paths-ignore filter
 ```
 
+## Pull request with the repairs
+
+WorkflowTrim can open the repairs as a pull request in a repository you can push to:
+
+```
+python -m workflowtrim owner/repo --pr                       # preview: the diff, title and text; nothing is written
+python -m workflowtrim owner/repo --create-pr                # opens it as a draft pull request
+python -m workflowtrim owner/repo --savings --create-pr      # S1 too, with timeouts from each job's run history
+```
+
+The files are read at the current commit of the default branch; only files whose repair passes every safety check are included, as one commit on a new branch `workflowtrim/fix-<date>-<time>`. The pull request is a draft (`--no-draft` for a normal one). WorkflowTrim never writes to the default branch and never merges; it opens no second pull request while one of its branches has an open one, and deletes its branch again if the pull request cannot be opened.
+
+The token in `GITHUB_TOKEN` must be allowed to change workflow files: a fine-grained token with Contents, Pull requests and Workflows set to Read and write for that repository, or a classic token with the `repo` and `workflow` scopes. The `GITHUB_TOKEN` of a GitHub Actions run cannot change workflow files, so this runs from your own machine.
+
 ## Web UI
 
 ```

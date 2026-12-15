@@ -79,6 +79,12 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
 - Tests against recorded GitHub API answers of two of the author's own public repositories (`tests/fixtures/github`,
   only the fields the tool reads), replayed without network or token. `tests/record_github_fixtures.py` records
   them again. Tests: `tests/test_recorded_api.py`.
+- Pull request with the repairs: `--pr` previews it (diff, title, text; no writes), `--create-pr` opens it as a
+  draft (`--no-draft`). `workflowtrim/pr.py` reads the files at the current commit of the default branch, keeps only
+  repairs that pass every safety check, and writes one commit on a new `workflowtrim/fix-...` branch with the Git
+  Data API. It never writes to the default branch or merges, opens no second pull request while one of its own is
+  open, and deletes its branch if the pull request fails. With `--savings`, S1 is repaired per job. Tests:
+  `tests/test_pull_request.py` (fake GitHub; not yet run against the real API with a token).
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
