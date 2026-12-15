@@ -45,6 +45,13 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   smell; findings are warnings, advisory findings notes; locations are repository-relative paths with the line of
   the job or trigger, so GitHub code scanning shows them on the file. The smell names now live in `sarif.SMELLS`
   (the app reads them from there). Tests: `tests/test_sarif.py`.
+- CLI `-v` / `-vv`: progress, and with `-vv` the GitHub API calls (URL, status, remaining rate limit; never the
+  token) and the time of the safety checks, on stderr. The retry messages of `fetch.py` ("rate limited, waiting
+  ...") are now warnings on stderr; before they were printed on stdout and could break `--json` output.
+- CLI: when the reader of the output stops early (`| head`), the command ends with exit 1 and no traceback (on
+  Windows a closed pipe shows as OSError EINVAL; only errors of stdout itself are read that way).
+- CI: tests run with coverage and fail below 90% line coverage of `workflowtrim` and `app.py` (94% now;
+  `pytest-cov` added to the `dev` extra). Tests: `tests/test_cli_pipe_logging.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

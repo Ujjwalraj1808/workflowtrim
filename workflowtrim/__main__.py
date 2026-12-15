@@ -6,7 +6,7 @@ Scan a GitHub repository (detect only):
 Scan one or more local workflow files, optionally preview the repair (the original is never changed):
     python -m workflowtrim --file ci.yml [--file other.yml] [--dir .github/workflows] [--repair] [--write]
                            [--target-repo owner/name] [--branch main] [--timeout 15 | --job-timeout build=25]
-                           [--json] [--sarif out.sarif] [--fail-on finding|any]
+                           [--json] [--sarif out.sarif] [--fail-on finding|any] [-v | -vv]
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
 your own run history) repairs; without them those repairs are not made. --job-timeout JOB=MINUTES (repeatable) sets
@@ -17,13 +17,17 @@ as GitHub does for .github/workflows), except the *.repaired.yml files that --wr
 which should be the repository root). Works with a repository scan too.
 --fail-on finding (findings that are not advisory) or any (advisory ones too) makes the command exit with 3 when there
 are such findings, so it can fail a CI job; without it, findings do not change the exit code.
-Exit code: 0 on success, 1 on usage or input errors (including a local file that is not valid workflow YAML), 2 when
+-v shows progress on stderr, -vv also API calls and timings.
+Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
 """
 import argparse
+import errno
 import json
+import logging
 import os
 import sys
+import time
 
 import requests
 
@@ -40,6 +44,8 @@ def _build_parser():
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
+    ap.add_argument("--verbose", "-v", action="count", default=0,
+                    help="show progress on stderr (-v); -vv also shows API calls and timings")
     ap.add_argument("--sarif", metavar="FILE", help="also write the findings as SARIF 2.1.0 to FILE")
     ap.add_argument("--fail-on", dest="fail_on", choices=("finding", "any"),
                     help="exit with 3 when there are findings (finding: not advisory; any: advisory ones too)")
@@ -126,6 +132,7 @@ def _run_remote(args):
         if args.sarif:
             _write_sarif(args.sarif, [], remote=True)     # an empty log, so an upload step still finds its file
         return 0
+    log.info("%s: fetched %d workflow file(s)", repo, len(files))
     results = [r for name, text in files for r in _scan(name, text, repo)]
     skipped = [name for name, text in files if _unparseable(text)]
     if skipped:
@@ -170,17 +177,21 @@ def _run_local(args):
             continue
         results = _scan(path, text, args.target_repo)
         all_results.extend(results)
+        log.info("%s: %d finding(s), %d advisory", path, len(results), sum(r["advisory"] for r in results))
         if not args.json:
             _print_findings(results, f"{path}: {len(results)} finding(s)")
         if not (args.repair or args.write):
             continue
         fixed, applied = repair(text, repo=args.target_repo, default_branch=args.branch, timeout=timeout)
+        log.debug("%s: repairs applied: %s", path, ", ".join(f"{s} ({loc})" for s, loc in applied) or "none")
         if not applied:
             if not args.json:
                 print("\nNo automatic repair is proposed for this file.\n")
             continue
+        started = time.perf_counter()
         try:
             checks = check(text, fixed, applied)
+            log.debug("%s: safety checks took %.2f s", path, time.perf_counter() - started)
         except ActionlintError as e:
             raise SystemExit(f"cannot check the repair of '{path}': {e}. No repair is proposed.") from e
         if not args.json:
@@ -210,15 +221,94 @@ def _run_local(args):
     return 3 if _fails(all_results, args.fail_on) else 0
 
 
+log = logging.getLogger("workflowtrim")
+
+
+class _StderrHandler(logging.StreamHandler):
+    """Writes to whatever sys.stderr is at the time of the message (not the one at setup)."""
+
+    @property
+    def stream(self):
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, value):
+        pass
+
+
+def _setup_logging(verbosity):
+    """-v: progress messages (INFO); -vv: also details such as API calls and timings (DEBUG). On stderr, so they
+    never mix with findings or JSON on stdout. Default: warnings only."""
+    level = logging.WARNING if not verbosity else (logging.INFO if verbosity == 1 else logging.DEBUG)
+    for h in [h for h in log.handlers if getattr(h, "_workflowtrim", False)]:
+        log.removeHandler(h)
+    handler = _StderrHandler()
+    handler.setFormatter(logging.Formatter("workflowtrim %(levelname)s: %(message)s"))
+    handler._workflowtrim = True
+    log.addHandler(handler)
+    log.setLevel(level)
+    log.propagate = False
+
+
+class _Stdout:
+    """Stands in for sys.stdout while the command runs: a write or flush that fails because the reader of a pipe
+    has stopped (`| head`, `| more`) becomes BrokenPipeError. On Windows that failure shows as OSError EINVAL rather
+    than BrokenPipeError; wrapping stdout itself means only errors of stdout are read that way, never others (for
+    example an invalid --write path)."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def _guard(self, fn, *a):
+        try:
+            return fn(*a)
+        except BrokenPipeError:
+            raise
+        except OSError as e:
+            if e.errno in (errno.EPIPE, errno.EINVAL):
+                raise BrokenPipeError(errno.EPIPE, "the reader of the output has stopped") from e
+            raise
+
+    def write(self, text):
+        return self._guard(self._stream.write, text)
+
+    def flush(self):
+        return self._guard(self._stream.flush)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):                 # the Windows console is often cp1252
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    """Command-line entry point (also the `workflowtrim` console script). When the reader of the output stops early
+    (`workflowtrim ... | head`), the command ends quietly with exit 1 instead of a traceback."""
+    real = sys.stdout
+    if hasattr(real, "reconfigure"):                      # the Windows console is often cp1252
+        real.reconfigure(encoding="utf-8", errors="replace")
+    sys.stdout = _Stdout(real)
+    try:
+        code = _main(argv)
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        try:                                              # stop Python's own flush at exit from failing again
+            os.dup2(os.open(os.devnull, os.O_WRONLY), real.fileno())
+        except (OSError, ValueError, AttributeError):     # no real file descriptor (e.g. captured output in tests)
+            pass
+        return 1
+    finally:
+        sys.stdout = real
+
+
+def _main(argv=None):
     ap = _build_parser()
     args = ap.parse_args(argv)
+    _setup_logging(args.verbose)
     if args.repo and (args.file or args.dir):
         ap.error("give either a GitHub repository or --file / --dir, not both")
     if args.dir:
         found = [f for d in args.dir for f in _dir_files(d)]
+        log.info("--dir: %d workflow file(s) in %s", len(found), ", ".join(args.dir))
         if not found:
             raise SystemExit(f"no *.yml / *.yaml workflow file in {', '.join(args.dir)}")
         args.file = args.file + [f for f in found if f not in args.file]

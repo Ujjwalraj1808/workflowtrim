@@ -19,7 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 ui = ["streamlit==1.68.0", "pillow==13.0.0", "pandas==3.0.6"]
 study = ["pandas==3.0.6", "openpyxl==3.1.5", "numpy==2.5.4", "scipy==1.18.1", "pypdf==7.3.0", "matplotlib>=3.8"]
-dev = ["pytest==9.1.1", "ruff", "bandit", "pip-audit"]
+dev = ["pytest==9.1.1", "pytest-cov", "ruff", "bandit", "pip-audit"]
 
 [project.scripts]
 workflowtrim = "workflowtrim.__main__:main"

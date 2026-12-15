@@ -30,10 +30,10 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install
-        run: python -m pip install -r requirements.txt ruff bandit pip-audit
+        run: python -m pip install -r requirements.txt pytest-cov ruff bandit pip-audit
 
-      - name: Tests
-        run: python -m pytest -q
+      - name: Tests (fails below 90% line coverage of the tool and the app)
+        run: python -m pytest -q --cov=workflowtrim --cov=app --cov-report=term-missing --cov-fail-under=90
 
       - name: Lint (ruff)
         run: python -m ruff check .

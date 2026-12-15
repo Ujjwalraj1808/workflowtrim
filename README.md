@@ -64,9 +64,10 @@ python -m workflowtrim --file ci.yml --json
 python -m workflowtrim --dir .github/workflows                          # every *.yml / *.yaml in the folder
 python -m workflowtrim --dir .github/workflows --fail-on finding        # exit 3 on findings: fails a CI job
 python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif   # also write SARIF 2.1.0
+python -m workflowtrim --dir .github/workflows -v                       # progress on stderr; -vv adds API calls and timings
 ```
 
-`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. `--fail-on finding` (findings that are not advisory) or `--fail-on any` (advisory ones too) makes findings fail the command; without it they do not change the exit code. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved), 3 findings with `--fail-on`.
+`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. `--fail-on finding` (findings that are not advisory) or `--fail-on any` (advisory ones too) makes findings fail the command; without it they do not change the exit code. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved), 3 findings with `--fail-on`. When the reader of the output stops early (`| head`, `| more`), the command ends quietly with exit 1.
 
 `--sarif FILE` also writes the findings as SARIF 2.1.0, the format of GitHub code scanning: each finding then appears in the repository's Security tab and on the pull-request diff, at the line of the job or trigger. Run the command from the repository root so the paths match. A job that uploads it (`security-events: write` is needed for the upload):
 
@@ -180,6 +181,7 @@ python jss_extra.py              # RQ1 co-occurrence; RQ4 per-repository shares 
 
 ```
 python -m pytest -q
+python -m pytest -q --cov=workflowtrim --cov=app --cov-report=term-missing --cov-fail-under=90   # as in CI (needs pytest-cov)
 ```
 
 The suite lives in `tests/` (`pyproject.toml` sets `testpaths`, `pythonpath` and disables the pytest cache). Test counts are the number of pytest test cases collected and passed (parametrised tests count once per case). Tagged releases: 65 (v1.0), 73 (v1.1), 82 (v1.2); development branch: 124 (4 Dec 2026), 152 (6 Dec 2026); v1.3 final: 187; repair v0.12: 207. All pass on Python 3.12.10; `actionlint` must be installed (`requirements.txt`). Run all study scripts from the project root; they open `repos.csv`, `rq2/`, `rq3/` and `rq4/` by relative path. `rq3_repair.py` and the other study scripts overwrite the historical result files, so reproduce them only in a scratch copy: copy `workflowtrim`, `experiments_v05`, `rq2`, `rq3`, `rq4`, `stats.py`, `summarize.py`, `rq2_score.py`, `rq3_repair.py`, `rq4_savings.py`, `findings.csv`, `repos.csv`, `review.csv` and `requirements.txt`, set `PYTHONPATH` to the scratch folder and compare the outputs with `Get-FileHash` (see `docs/verification_logs/rq_reproduction_2026-12-07.md`).
