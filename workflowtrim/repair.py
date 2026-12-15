@@ -35,6 +35,9 @@ from ruamel.yaml.util import load_yaml_guess_indent
 
 from workflowtrim.fetch import valid_repo
 from workflowtrim.rules import SETUP_ACTIONS, cancels, detect, explicit_no_cancel
+from workflowtrim.wfmodel import GRADLE_CACHE_ACTIONS, run_commands  # noqa: F401  (rq3_repair.py imports both from here)
+from workflowtrim.wfmodel import jobs as _jobs
+from workflowtrim.wfmodel import steps as _steps
 
 RETENTION_DAYS = 7
 CANCEL_PR_ONLY = "${{ github.event_name == 'pull_request' }}"
@@ -42,15 +45,6 @@ CANCEL_PR_ONLY = "${{ github.event_name == 'pull_request' }}"
 # neither serialized nor replaced while pending (GitHub cancels a pending run in the same group).
 CONCURRENCY_GROUP = "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
 PIP_REQUIREMENTS = re.compile(r"pip3? install[^\n]*?(?:-r|--requirement)[ =]+([^\s;&|]+)")
-
-
-def run_commands(steps):
-    """The shell commands of a job's `run` steps, without comment lines."""
-    lines = "\n".join(str(s.get("run", "")) for s in steps).splitlines()
-    return "\n".join(l for l in lines if not l.lstrip().startswith("#"))
-
-
-GRADLE_CACHE_ACTIONS = ("gradle/gradle-build-action", "gradle/actions/setup-gradle")
 
 
 def _norm_dir(d):
@@ -108,17 +102,6 @@ def _yaml(text):
     y.width = 4096
     y.indent(mapping=mapping, sequence=bsi + 2, offset=bsi)
     return y
-
-
-def _jobs(wf):
-    jobs = wf.get("jobs")
-    if not isinstance(jobs, dict):
-        return {}
-    return {n: j for n, j in jobs.items() if isinstance(j, dict) and "uses" not in j}
-
-
-def _steps(job):
-    return [s for s in (job.get("steps") or []) if isinstance(s, dict)]
 
 
 def _events(on):

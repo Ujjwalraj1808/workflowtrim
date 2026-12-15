@@ -29,6 +29,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   JSON list now raises `ActionlintError` (a `RuntimeError`). Before, a crash with empty output was read as "no
   error", so the `no_new_actionlint_errors` check could pass without having run. The CLI turns the error into a
   message (exit 1); the app offers no repair whose check could not run. Tests: `tests/test_actionlint_handling.py`.
+- Shared workflow helpers in one place (`workflowtrim/wfmodel.py`: `jobs`, `steps`, `run_commands`,
+  `GRADLE_CACHE_ACTIONS`); `rules.py` and `repair.py` had their own copies. No behaviour change: on all 9,128 RQ3
+  snapshot files the findings, the repaired texts and the applied repairs are identical before and after. The two
+  S3 tests (detector `SETUP_INSTALL`, repair `_cache_input`) stay separate on purpose: the repair is stricter.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

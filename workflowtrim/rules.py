@@ -21,14 +21,20 @@ import re
 
 import yaml
 
+from .wfmodel import GRADLE_CACHE_ACTIONS
+from .wfmodel import jobs as _jobs
+from .wfmodel import run_commands as _commands
+from .wfmodel import steps as _steps
+
 RULES_VERSION = "0.6"
 ADVISORY = "advisory: "
 
 SETUP_ACTIONS = ("actions/setup-node", "actions/setup-python", "actions/setup-java", "actions/setup-go")
 INSTALL_CMDS = ("npm ci", "npm install", "yarn install", "pip install", "mvn ", "gradle", "go build", "go test")
-GRADLE_CACHE_ACTIONS = ("gradle/gradle-build-action", "gradle/actions/setup-gradle")
 
-# commands for which the cache of the matching setup action helps
+# commands for which the cache of the matching setup action helps. The repair (repair._cache_input) is stricter on
+# purpose and is not meant to match this: it adds a cache only when the install command shows which cache fits and
+# implies its lock file (otherwise setup-node / setup-python fail the job), so some S3 findings stay unrepaired.
 SETUP_INSTALL = {
     "actions/setup-node": re.compile(r"\b(npm\s+(ci|install|i)\b|yarn\b|pnpm\s+(i|install)\b|bun\s+install\b)"),
     "actions/setup-python": re.compile(r"\b(pip3?\s+install|python3?\s+-m\s+pip\s+install|poetry\s+install|"
@@ -87,18 +93,6 @@ def _normalize_triggers(on):
     return {}                    # missing, null, number or other malformed shape: no triggers to analyse
 
 
-def _jobs(wf):
-    jobs = wf.get("jobs")
-    if not isinstance(jobs, dict):
-        return {}                # `jobs:` missing, empty or a list: nothing to analyse (v0.6: was a crash)
-    # reusable-workflow calls (job has `uses:`) have no steps/timeout of their own
-    return {name: job for name, job in jobs.items() if isinstance(job, dict) and "uses" not in job}
-
-
-def _steps(job):
-    return [s for s in (job.get("steps") or []) if isinstance(s, dict)]
-
-
 def _with(step):
     """The `with:` mapping of a step; {} when it is missing or not a mapping (v0.6: was a crash)."""
     w = step.get("with")
@@ -107,12 +101,6 @@ def _with(step):
 
 def _uses(step, prefix):
     return str(step.get("uses", "")).startswith(prefix)
-
-
-def _commands(steps):
-    """Shell commands of the `run` steps, comment lines dropped."""
-    lines = "\n".join(str(s.get("run", "")) for s in steps).splitlines()
-    return "\n".join(l for l in lines if not l.lstrip().startswith("#"))
 
 
 def s1_missing_timeout(wf):
