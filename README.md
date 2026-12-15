@@ -1,5 +1,9 @@
 # WorkflowTrim
 
+**Finds and fixes wasted CI compute.** Checked repairs for GitHub Actions (GitLab CI and Jenkins are experimental), security rules, SARIF output for code scanning, and draft pull requests with the fixes.
+
+[Live demo (no install)](https://workflowtrim.streamlit.app) · [Documentation](https://ujjwalraj1808.github.io/workflowtrim/) · [Zenodo DOI](https://doi.org/10.5281/zenodo.23417009)
+
 A tool that detects resource-waste smells in GitHub Actions workflows, repairs six of them with minimal checked edits, and estimates the CI minutes saved from a repository's own run history.
 
 WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repository and checks them against a catalogue of eight resource-waste smells: configuration patterns that are valid and functional but cause compute minutes to be consumed without contributing to the workflow's purpose.
