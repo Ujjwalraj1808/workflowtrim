@@ -14,6 +14,7 @@ import re
 import yaml
 
 from .other_ci import _code_only, _load, _Loader, _resolve, _script, detect_gitlab, detect_jenkins
+from .repair import diff as unified
 
 DEPLOY = re.compile(r"deploy|release|publish|rollout|terraform\s+apply|kubectl|helm\s|docker\s+push|"
                     r"\bgit\s+push\b|\binput\b|\block\s*\(", re.I)
@@ -25,6 +26,11 @@ CACHES = [  # (command, variable, path, key file)
     (re.compile(r"\bpip3? install\b"), "PIP_CACHE_DIR", ".cache/pip/", "requirements.txt"),
     (re.compile(r"\bgradlew? "), "GRADLE_USER_HOME", ".gradle/", "gradle/wrapper/gradle-wrapper.properties"),
 ]
+
+
+def diff(original, fixed, name):
+    """The unified diff of a repair. A last line without a newline (pasted text) would be glued to the next one."""
+    return unified(original.rstrip("\r\n") + "\n", fixed.rstrip("\r\n") + "\n", name)
 
 
 def _eol(text):

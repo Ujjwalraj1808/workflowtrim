@@ -179,6 +179,8 @@ python -m workflowtrim --jenkins Jenkinsfile --write --timeout 30
 
 S4, S6 and S7 are left to you, with the reason printed, because a fix could stop jobs from running or break a build. There is no offline linter for either system, so validate a repaired file with GitLab's CI Lint or the Jenkins declarative linter before using it.
 
+In the web app (`streamlit run app.py`), choose **GitLab CI** or **Jenkins**, then paste or upload the file to see the findings, the diff and a download of the repaired file.
+
 Files pulled in with GitLab `include:` cannot be seen, so findings that they could settle are advisory. Jenkins files are read as text (comments and strings ignored), so shared libraries are not followed.
 
 ## Web UI

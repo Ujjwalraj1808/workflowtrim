@@ -293,7 +293,6 @@ def _run_remote(args):
 def _repair_other(args, system, path, text, timeout):
     """--repair / --write of one GitLab or Jenkins file. Returns True when a safety check failed."""
     from workflowtrim import other_repair
-    from workflowtrim.repair import diff
     repair_fn, check_fn = ((other_repair.repair_gitlab, other_repair.check_gitlab) if system == "GitLab CI"
                            else (other_repair.repair_jenkins, other_repair.check_jenkins))
     fixed, applied, left = repair_fn(text, timeout=timeout)
@@ -307,7 +306,7 @@ def _repair_other(args, system, path, text, timeout):
     if not args.json:
         print("\nRepairs:", ", ".join(f"{s} ({loc})" for s, loc in applied))
         print("Checks :", "  ".join(f"{'OK  ' if v else 'FAIL '}{k}" for k, v in checks.items()))
-        print("\n" + diff(text, fixed, os.path.basename(path)))
+        print("\n" + other_repair.diff(text, fixed, os.path.basename(path)))
     if not all(checks.values()):
         print("A safety check failed: do NOT use this repair; fix the file by hand.", file=sys.stderr)
         return True

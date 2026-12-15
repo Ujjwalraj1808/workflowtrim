@@ -10,6 +10,9 @@ import streamlit as st
 
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.lines import detect_with_lines
+from workflowtrim.other_ci import detect_gitlab, detect_jenkins
+from workflowtrim.other_repair import check_gitlab, check_jenkins, repair_gitlab, repair_jenkins
+from workflowtrim.other_repair import diff as other_diff
 from workflowtrim.repair import ActionlintError, check, diff, repair
 from workflowtrim.rules import is_advisory
 from workflowtrim.sarif import SMELLS
@@ -73,9 +76,68 @@ def cached_estimate(repo, smells_by_file, day, s1_names):
         bar.empty()                        # also when the API fails (errors are not cached)
 
 
+OTHER_SYSTEMS = {   # system: (detect, repair, check, repaired file name, linter)
+    "GitLab CI": (detect_gitlab, repair_gitlab, check_gitlab, ".gitlab-ci.yml", "GitLab CI Lint"),
+    "Jenkins": (detect_jenkins, repair_jenkins, check_jenkins, "Jenkinsfile", "Jenkins declarative linter"),
+}
+
+
+def other_ci_page(system):
+    """Paste or upload a .gitlab-ci.yml / Jenkinsfile: findings, safe repair and download. Nothing is stored."""
+    detect_fn, repair_fn, check_fn, filename, linter = OTHER_SYSTEMS[system]
+    st.info(f"{system} support is experimental: it is not part of the WorkflowTrim study, and a repaired file "
+            f"should be validated with the {linter} before use.")
+    upload = st.file_uploader(f"Upload your {filename}", key=f"upload-{system}")
+    pasted = st.text_area("or paste it here", height=260, key=f"text-{system}")
+    minutes = st.number_input("Timeout in minutes for the S1 repair (0 = leave S1 unfixed)", min_value=0,
+                              max_value=1440, value=0, help="Take it from your own run history.")
+    if not st.button("Check file", type="primary"):
+        return
+    try:
+        text = upload.getvalue().decode("utf-8-sig") if upload else pasted
+    except UnicodeDecodeError:
+        st.error("The file is not UTF-8 text.")
+        return
+    if not text.strip():
+        st.warning("Upload or paste a file first.")
+        return
+    found = detect_fn(text)
+    if found is None:
+        st.error(f"This does not look like a {system} file.")
+        return
+    if not found:
+        st.success("No findings.")
+        return
+    st.subheader(f"{len(found)} finding(s)")
+    st.dataframe(pd.DataFrame([(line, smell, SMELL_NAMES[smell], loc, msg, is_advisory(msg))
+                               for smell, loc, msg, line in found],
+                              columns=["line", "smell", "name", "location", "message", "advisory"]),
+                 width="stretch", hide_index=True)
+    fixed, applied, left = repair_fn(text, timeout=int(minutes) or None)
+    if left:
+        st.subheader("Left to you")
+        st.markdown("\n".join(f"- **{smell}** ({loc}): {reason}" for smell, loc, reason in left))
+    st.subheader("Repair")
+    if not applied:
+        st.write("No automatic repair is proposed for this file.")
+        return
+    checks = check_fn(text, fixed, applied)
+    st.write(", ".join(f"{s} ({loc})" for s, loc in applied))
+    st.write(" · ".join(f"{'✓' if v else '✗'} {k.replace('_', ' ')}" for k, v in checks.items()))
+    st.code(other_diff(text, fixed, filename), language="diff")
+    if all(checks.values()):
+        st.download_button("Download fixed file", fixed, file_name=filename)
+    else:
+        st.warning("Not proposed: this repair failed a safety check, so the file should be fixed by hand.")
+
+
 st.set_page_config(page_title="WorkflowTrim", layout="wide")
 st.title("WorkflowTrim")
-st.caption("Find resource-waste smells in a repository's GitHub Actions workflows")
+st.caption("Find resource-waste smells in CI pipelines")
+system = st.radio("CI system", ["GitHub Actions", *OTHER_SYSTEMS], horizontal=True)
+if system != "GitHub Actions":
+    other_ci_page(system)
+    st.stop()
 
 repo = st.text_input("GitHub repository (owner/name)", value="fastify/fastify")
 if st.button("Analyze", type="primary") and repo.strip():

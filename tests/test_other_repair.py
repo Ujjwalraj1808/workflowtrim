@@ -110,3 +110,10 @@ def test_cli_write_keeps_original(tmp_path, capsys):
     assert "Saved:" in out and "Not repaired: S4" in out and "Validate it" in out
     assert gl.read_text(encoding="utf-8") == GITLAB and jf.read_text(encoding="utf-8") == JENKINS
     assert (tmp_path / ".gitlab-ci.repaired.yml").exists() and (tmp_path / "Jenkinsfile.repaired").exists()
+
+
+def test_diff_of_text_without_final_newline():
+    from workflowtrim.other_repair import diff
+    text = "j:\n  script: [make]\n  artifacts:\n    paths: [dist/]"
+    fixed, applied, _ = repair_gitlab(text)
+    assert applied and "\n+    expire_in: 1 week\n     paths: [dist/]\n" in diff(text, fixed, ".gitlab-ci.yml")
