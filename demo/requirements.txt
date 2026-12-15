@@ -1,0 +1,8 @@
+# Only what the web app needs (the study's pinned list is ../requirements.txt).
+pyyaml==6.0.3
+requests==2.34.2
+ruamel.yaml==0.19.1
+actionlint-py==1.7.12.25
+streamlit==1.68.0
+pandas==3.0.6
+pillow==13.0.0

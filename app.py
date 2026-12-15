@@ -2,6 +2,7 @@
 
 Run:  set GITHUB_TOKEN=ghp_...   then   streamlit run app.py
 """
+import os
 from datetime import date
 
 import pandas as pd
@@ -10,13 +11,12 @@ import streamlit as st
 
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.lines import detect_with_lines
-from workflowtrim.other_ci import detect_gitlab, detect_jenkins
-from workflowtrim.other_repair import check_gitlab, check_jenkins, repair_gitlab, repair_jenkins
-from workflowtrim.other_repair import diff as other_diff
+from workflowtrim.platforms import PLATFORMS
 from workflowtrim.repair import ActionlintError, check, diff, repair
 from workflowtrim.rules import is_advisory
 from workflowtrim.sarif import SMELLS
 from workflowtrim.savings import estimate, job_timeouts, s1_job_names
+from workflowtrim.security import SECURITY, detect_security
 
 SMELL_NAMES = {sid: name for sid, (name, _) in SMELLS.items()}
 
@@ -76,15 +76,13 @@ def cached_estimate(repo, smells_by_file, day, s1_names):
         bar.empty()                        # also when the API fails (errors are not cached)
 
 
-OTHER_SYSTEMS = {   # system: (detect, repair, check, repaired file name, linter)
-    "GitLab CI": (detect_gitlab, repair_gitlab, check_gitlab, ".gitlab-ci.yml", "GitLab CI Lint"),
-    "Jenkins": (detect_jenkins, repair_jenkins, check_jenkins, "Jenkinsfile", "Jenkins declarative linter"),
-}
+OTHER_SYSTEMS = {p.name: p for p in PLATFORMS.values() if p.experimental}
 
 
 def other_ci_page(system):
     """Paste or upload a .gitlab-ci.yml / Jenkinsfile: findings, safe repair and download. Nothing is stored."""
-    detect_fn, repair_fn, check_fn, filename, linter = OTHER_SYSTEMS[system]
+    platform = OTHER_SYSTEMS[system]
+    filename, linter = platform.filename, platform.linter
     st.info(f"{system} support is experimental: it is not part of the WorkflowTrim study, and a repaired file "
             f"should be validated with the {linter} before use.")
     upload = st.file_uploader(f"Upload your {filename}", key=f"upload-{system}")
@@ -101,7 +99,7 @@ def other_ci_page(system):
     if not text.strip():
         st.warning("Upload or paste a file first.")
         return
-    found = detect_fn(text)
+    found = platform.detect(text)
     if found is None:
         st.error(f"This does not look like a {system} file.")
         return
@@ -113,7 +111,8 @@ def other_ci_page(system):
                                for smell, loc, msg, line in found],
                               columns=["line", "smell", "name", "location", "message", "advisory"]),
                  width="stretch", hide_index=True)
-    fixed, applied, left = repair_fn(text, timeout=int(minutes) or None)
+    outcome = platform.fix(text, timeout=int(minutes) or None)
+    fixed, applied, left, checks = outcome.fixed, outcome.applied, outcome.left, outcome.checks
     if left:
         st.subheader("Left to you")
         st.markdown("\n".join(f"- **{smell}** ({loc}): {reason}" for smell, loc, reason in left))
@@ -121,10 +120,9 @@ def other_ci_page(system):
     if not applied:
         st.write("No automatic repair is proposed for this file.")
         return
-    checks = check_fn(text, fixed, applied)
     st.write(", ".join(f"{s} ({loc})" for s, loc in applied))
     st.write(" · ".join(f"{'✓' if v else '✗'} {k.replace('_', ' ')}" for k, v in checks.items()))
-    st.code(other_diff(text, fixed, filename), language="diff")
+    st.code(platform.diff(text, fixed, filename), language="diff")
     if all(checks.values()):
         st.download_button("Download fixed file", fixed, file_name=filename)
     else:
@@ -140,6 +138,7 @@ if system != "GitHub Actions":
     st.stop()
 
 repo = st.text_input("GitHub repository (owner/name)", value="fastify/fastify")
+security = st.checkbox("Also check security rules (report only)")
 if st.button("Analyze", type="primary") and repo.strip():
     if not valid_repo(repo.strip()):
         st.error("Enter the repository as owner/name, for example fastify/fastify.")
@@ -161,7 +160,12 @@ if st.button("Analyze", type="primary") and repo.strip():
     s1 = waste[waste["smell"] == "S1"]
     names = s1_job_names(files, list(zip(s1["file"], s1["location"])))
     try:
-        savings = cached_estimate(repo.strip(), smells_by_file, date.today().isoformat(), names)
+        # a public demo has no token: reading the run history would use up the shared 60 calls an hour
+        no_history = os.environ.get("WORKFLOWTRIM_DEMO") and not os.environ.get("GITHUB_TOKEN")
+        if no_history:
+            st.info("This demo does not read the run history, so savings are not estimated and S1 is not repaired. "
+                    "Run the app on your own computer with GITHUB_TOKEN for both.")
+        savings = None if no_history else cached_estimate(repo.strip(), smells_by_file, date.today().isoformat(), names)
     except API_ERRORS as e:                   # run history is optional: findings and most repairs still work
         savings = None
         st.warning(f"Run history could not be read, so savings are not estimated and S1 is not repaired. "
@@ -192,6 +196,16 @@ if st.button("Analyze", type="primary") and repo.strip():
     with right:
         st.subheader("Findings")
         st.dataframe(df, width="stretch", hide_index=True)
+
+    if security:
+        st.subheader("Security")
+        rows = [(name, line, rule, SECURITY[rule][0], loc, msg, is_advisory(msg))
+                for name, text in files for rule, loc, msg, line in detect_security(text)]
+        if rows:
+            st.dataframe(pd.DataFrame(rows, columns=["file", "line", "rule", "name", "location", "message", "advisory"]),
+                         width="stretch", hide_index=True)
+        else:
+            st.write("No security findings.")
 
     st.subheader("Repairs")
     st.caption("S4 (path filter) and S7 (full clone) are reported but not repaired: paths-ignore can leave "

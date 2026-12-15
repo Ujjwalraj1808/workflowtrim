@@ -8,6 +8,7 @@ import pathlib
 
 from . import __version__
 from .rules import ADVISORY, RULES_VERSION
+from .security import SECURITY
 
 TOOL_URI = "https://github.com/Ujjwalraj1808/workflowtrim"
 SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
@@ -39,11 +40,14 @@ def to_sarif(results, remote=False, base=None):
     line). remote=True: `file` is a bare file name from .github/workflows of the scanned repository.
     base: folder that paths are made relative to (default: the current folder, usually the repository root)."""
     base = os.path.abspath(base or os.getcwd())
-    order = list(SMELLS)
+    catalogue = dict(SMELLS)
+    if any(r["smell"] in SECURITY for r in results):          # security rules only when --security found some
+        catalogue.update(SECURITY)
+    order = list(catalogue)
     rules = [{"id": sid, "name": name.title().replace(" ", "").replace("(", "").replace(")", ""),
               "shortDescription": {"text": name}, "fullDescription": {"text": desc},
-              "helpUri": f"{TOOL_URI}#smell-catalogue",
-              "defaultConfiguration": {"level": "warning"}} for sid, (name, desc) in SMELLS.items()]
+              "helpUri": f"{TOOL_URI}#{'security-rules' if sid in SECURITY else 'smell-catalogue'}",
+              "defaultConfiguration": {"level": "warning"}} for sid, (name, desc) in catalogue.items()]
     out = []
     for r in results:
         uri = f".github/workflows/{r['file']}" if remote else _uri(r["file"], base)

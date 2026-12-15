@@ -5,3 +5,5 @@
 !LICENSE
 !workflowtrim/
 !workflowtrim/*.py
+!workflowtrim/platforms/
+!workflowtrim/platforms/*.py

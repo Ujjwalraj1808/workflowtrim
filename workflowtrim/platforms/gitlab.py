@@ -1,21 +1,17 @@
-"""Detect-only checks for GitLab CI (.gitlab-ci.yml) and Jenkins (Jenkinsfile) (v1.4, experimental).
+"""GitLab CI (.gitlab-ci.yml), experimental: not evaluated on a labelled data set, not part of the study.
 
-The same waste smells as for GitHub Actions, translated to each system. Nothing is repaired, and these checks
-have not been evaluated on a labelled data set: they are not part of the WorkflowTrim study, which covers GitHub
-Actions only. Both functions return a list of (smell, location, message, line), or None when the text is not a
-file of that system. A message that starts with ADVISORY is one the file alone cannot decide.
-
-GitLab: S1 no `timeout`, S2 no `interruptible` job, S3 dependencies installed without `cache`, S4 no
+Detects S1 no `timeout`, S2 no `interruptible` job, S3 dependencies installed without `cache`, S4 no
 `rules:changes` (advisory), S6 branch and merge-request pipelines for one commit, S7 GIT_DEPTH 0, S8 artifacts
 without a short `expire_in`. Settings of files pulled in with `include:` or `extends:` from another file cannot
 be seen, so findings that such a file could settle are then advisory.
-Jenkins: S1 no `timeout`, S2 superseded builds not aborted, S7 `shallow: false`, S8 artifacts archived without
-`buildDiscarder`. Text analysis of the Jenkinsfile (comments and string contents ignored)."""
+Repairs only insert lines: S1 (with your own minutes), S2 (never on a deployment-like job), S3 (npm, pip,
+Gradle), S8. There is no offline linter: validate a repaired file with GitLab's CI Lint."""
 import re
 
 import yaml
 
-from .rules import ADVISORY
+from ..rules import ADVISORY
+from .base import BY_HAND, DEPLOY, Platform, insert_lines, minutes_for, only_inserted, smells_gone
 
 GITLAB_KEYWORDS = {"stages", "variables", "default", "workflow", "include", "image", "services", "cache",
                    "before_script", "after_script", "spec", "types"}
@@ -172,59 +168,143 @@ def detect_gitlab(text):
     return sorted(out, key=lambda f: (f[0], f[3] or 0))
 
 
-def _code_only(text):
-    """The Jenkinsfile with comments and string contents replaced by spaces; line numbers stay."""
-    out, i, n = list(text), 0, len(text)
-
-    def blank(a, b):
-        for j in range(a, b):
-            if out[j] != "\n":
-                out[j] = " "
-    while i < n:
-        if text.startswith("//", i):
-            end = text.find("\n", i)
-            end = n if end < 0 else end
-            blank(i, end)
-            i = end
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            end = n if end < 0 else end + 2
-            blank(i, end)
-            i = end
-        elif text[i] in "'\"":
-            quote = text[i] * 3 if text.startswith(text[i] * 3, i) else text[i]
-            j = i + len(quote)
-            while j < n and not text.startswith(quote, j):
-                if len(quote) == 1 and text[j] == "\n":
-                    break
-                j += 2 if text[j] == "\\" else 1
-            blank(i + len(quote), min(j, n))
-            i = j + len(quote)
-        else:
-            i += 1
-    return "".join(out)
+CACHES = [  # (command, variable, path, key file)
+    (re.compile(r"\bnpm (ci|install)\b"), "npm_config_cache", ".npm/", "package-lock.json"),
+    (re.compile(r"\bpip3? install\b"), "PIP_CACHE_DIR", ".cache/pip/", "requirements.txt"),
+    (re.compile(r"\bgradlew? "), "GRADLE_USER_HOME", ".gradle/", "gradle/wrapper/gradle-wrapper.properties"),
+]
 
 
-def detect_jenkins(text):
-    code = _code_only(text)
-    start = re.search(r"\b(pipeline|node)\b\s*(\([^)]*\))?\s*\{", code)
-    if not start:
+def _entry(node, key):
+    if isinstance(node, yaml.MappingNode):
+        for k, v in node.value:
+            if isinstance(k, yaml.ScalarNode) and k.value == key:
+                return k, v
+    return None, None
+
+
+def _slot(key, value):
+    """(line, indent) where a new child of a block mapping can be inserted, or None (flow style, alias)."""
+    if not isinstance(value, yaml.MappingNode) or value.flow_style or not value.value:
         return None
+    first = value.value[0][0]
+    if first.start_mark.line <= key.start_mark.line or first.start_mark.column <= key.start_mark.column:
+        return None
+    return first.start_mark.line, " " * first.start_mark.column
 
-    def line_of(match):
-        return code.count("\n", 0, match.start()) + 1
-    top = line_of(start)
-    out = []
-    if not re.search(r"\btimeout\s*\(", code):
-        out.append(("S1", "pipeline", "no `timeout`: a hung build holds its executor until someone aborts it", top))
-    if not re.search(r"\babortPrevious\s*:\s*true|\bmilestone\b", code):
-        out.append(("S2", "pipeline", "superseded builds are not aborted (no `disableConcurrentBuilds"
-                                      "(abortPrevious: true)`)", top))
-    shallow = re.search(r"\bshallow\s*:\s*false", code)
-    if shallow:
-        out.append(("S7", "checkout", "`shallow: false` clones the entire history", line_of(shallow)))
-    archive = re.search(r"\barchiveArtifacts\b", code)
-    if archive and not re.search(r"\bbuildDiscarder\b", code):
-        out.append(("S8", "archiveArtifacts", "artifacts are archived without `buildDiscarder`: they are kept until "
-                                              "the job's own settings delete old builds", line_of(archive)))
-    return out
+
+def repair_gitlab(text, timeout=None):
+    found = detect_gitlab(text)
+    if not found:
+        return text, [], []
+    data, _ = _load(text)
+    root = [n for n in yaml.compose_all(text, Loader=_Loader) if isinstance(n, yaml.MappingNode)][-1]
+    inserts, applied, left = {}, [], []
+
+    def add(at, lines):
+        inserts.setdefault(at, []).extend(lines)
+
+    def job_slot(name):
+        return _slot(*_entry(root, name))
+
+    for smell, loc, msg, _ in found:
+        if msg.startswith("advisory: "):
+            if smell != "S4":
+                left.append((smell, loc, "advisory: it may be settled in another file or is deliberate"))
+            else:
+                left.append((smell, loc, BY_HAND[smell]))
+            continue
+        if smell in BY_HAND:
+            left.append((smell, loc, BY_HAND[smell]))
+        elif smell == "S1":
+            minutes, slot = minutes_for(timeout, loc), job_slot(loc)
+            if minutes is None:
+                left.append((smell, loc, "give --timeout or --job-timeout with minutes from your own job history"))
+            elif slot is None:
+                left.append((smell, loc, "the job is written in flow style or as an alias"))
+            else:
+                add(slot[0], [f"{slot[1]}timeout: {minutes}m"])
+                applied.append((smell, loc))
+        elif smell == "S2":
+            done = 0
+            for name in data:
+                if not isinstance(data[name], dict) or str(name).startswith(".") or job_slot(name) is None:
+                    continue
+                job, _ = _resolve(name, data)
+                if "script" not in job or "interruptible" in job:
+                    continue
+                words = " ".join([str(name), str(job.get("stage", "")), _script(job, data)])
+                if "environment" in job or "resource_group" in job or DEPLOY.search(words):
+                    continue
+                slot = job_slot(name)
+                add(slot[0], [f"{slot[1]}interruptible: true"])
+                done += 1
+            if done:
+                applied.append((smell, loc))
+            else:
+                left.append((smell, loc, "no job is clearly safe to cancel (deployments are never made interruptible)"))
+        elif smell == "S3":
+            job, _ = _resolve(loc, data)
+            slot = job_slot(loc)
+            match = next((c for c in CACHES if c[0].search(_script(job, data))), None)
+            job_vars = job.get("variables") or {}
+            top_vars = data.get("variables") or {}
+            if match is None or slot is None:
+                left.append((smell, loc, "automatic caching covers npm, pip and Gradle jobs only"))
+                continue
+            _, variable, path, key_file = match
+            if variable in job_vars or variable in top_vars or "cache" in job:
+                left.append((smell, loc, f"`{variable}` or `cache:` is already set: add its folder to `cache:` yourself"))
+                continue
+            value = f'{variable}: "$CI_PROJECT_DIR/{path.rstrip("/")}"'
+            var_key, var_node = _entry(_entry(root, loc)[1], "variables")
+            var_slot = _slot(var_key, var_node) if var_key is not None else None
+            if var_key is not None and var_slot is None:
+                left.append((smell, loc, "the job's `variables:` cannot be extended safely"))
+                continue
+            i = slot[1]
+            block = [f"{i}cache:", f"{i}  key:", f"{i}    files: [{key_file}]", f"{i}  paths: [{path}]"]
+            if var_slot:
+                add(var_slot[0], [var_slot[1] + value])
+            else:
+                block += [f"{i}variables:", f"{i}  {value}"]
+            add(slot[0], block)
+            applied.append((smell, loc))
+        elif smell == "S8":
+            job_key, job_node = _entry(root, loc)
+            art_key, art_node = _entry(job_node, "artifacts")
+            slot = _slot(art_key, art_node) if art_key is not None else None
+            if slot is None:
+                left.append((smell, loc, "`artifacts:` comes from `default:` or a template, or is in flow style"))
+            else:
+                add(slot[0], [f"{slot[1]}expire_in: 1 week"])
+                applied.append((smell, loc))
+    return (insert_lines(text, inserts) if inserts else text), applied, left
+
+
+def _only_added(old, new):
+    """True when `new` is `old` with only keys added (no value changed or removed)."""
+    if isinstance(old, dict):
+        return isinstance(new, dict) and all(k in new and _only_added(v, new[k]) for k, v in old.items())
+    return old == new
+
+
+def check_gitlab(original, fixed, applied):
+    old, new = _load(original), _load(fixed)
+    return {"parses": new is not None,
+            "only_lines_added": only_inserted(original, fixed),
+            "settings_unchanged": new is not None and _only_added(old[0], new[0]),
+            "smells_gone": new is not None and smells_gone(detect_gitlab(fixed), applied)}
+
+
+class GitLabCI(Platform):
+    key, name, filename, linter = "gitlab", "GitLab CI", ".gitlab-ci.yml", "GitLab CI Lint"
+
+    def detect(self, text):
+        return detect_gitlab(text)
+
+    def repair(self, text, timeout=None, **_):
+        return repair_gitlab(text, timeout=timeout)
+
+    def check(self, original, fixed, applied):
+        return check_gitlab(original, fixed, applied)

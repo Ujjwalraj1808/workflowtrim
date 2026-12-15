@@ -4,7 +4,8 @@ import json
 import pytest
 
 from workflowtrim.__main__ import main
-from workflowtrim.other_ci import detect_gitlab, detect_jenkins
+from workflowtrim.platforms.gitlab import detect_gitlab
+from workflowtrim.platforms.jenkins import detect_jenkins
 
 GITLAB = """\
 stages: [test]

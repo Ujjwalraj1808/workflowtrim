@@ -3,7 +3,8 @@ import pytest
 import yaml
 
 from workflowtrim.__main__ import main
-from workflowtrim.other_repair import check_gitlab, check_jenkins, repair_gitlab, repair_jenkins
+from workflowtrim.platforms.gitlab import check_gitlab, repair_gitlab
+from workflowtrim.platforms.jenkins import check_jenkins, repair_jenkins
 
 GITLAB = """\
 # build pipeline
@@ -113,7 +114,8 @@ def test_cli_write_keeps_original(tmp_path, capsys):
 
 
 def test_diff_of_text_without_final_newline():
-    from workflowtrim.other_repair import diff
+    from workflowtrim.platforms import PLATFORMS
+    diff = PLATFORMS["gitlab"].diff
     text = "j:\n  script: [make]\n  artifacts:\n    paths: [dist/]"
     fixed, applied, _ = repair_gitlab(text)
     assert applied and "\n+    expire_in: 1 week\n     paths: [dist/]\n" in diff(text, fixed, ".gitlab-ci.yml")

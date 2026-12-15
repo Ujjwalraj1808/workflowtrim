@@ -29,6 +29,8 @@ default branch. With --savings, S1 is fixed too.
 --gitlab FILE and --jenkins FILE scan a .gitlab-ci.yml or Jenkinsfile for the same kinds of waste; --repair / --write
 add the safe fixes (lines are only inserted), with --timeout / --job-timeout for S1. Experimental, not part of the
 study. --json, --sarif, --fail-on and --history work with them too.
+--security also reports security problems of GitHub Actions files (unpinned actions, pull_request_target, broad
+permissions, untrusted input in scripts); they are never repaired automatically.
 -v shows progress on stderr, -vv also API calls and timings.
 Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
@@ -46,7 +48,7 @@ import requests
 
 from workflowtrim import __version__
 from workflowtrim.fetch import fetch_workflows, valid_repo
-from workflowtrim.lines import detect_with_lines
+from workflowtrim.platforms import PLATFORMS
 from workflowtrim.rules import is_advisory, parse
 
 
@@ -62,6 +64,8 @@ def _build_parser():
                     help="GitLab CI file(s) to scan or repair (experimental)")
     ap.add_argument("--jenkins", action="extend", nargs="+", default=[], metavar="PATH",
                     help="Jenkinsfile(s) to scan or repair (experimental)")
+    ap.add_argument("--security", action="store_true",
+                    help="also check GitHub Actions files for security problems (SEC1..SEC4; report only)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
     ap.add_argument("--savings", action="store_true",
                     help="repository scan: estimate wasted job-minutes and cost (S1, S2) from the run history")
@@ -102,9 +106,15 @@ def _read_local(path):
 
 
 def _scan(name, text, repo):
-    """Findings of one file as dicts; `line` is the 1-based line of the job or trigger key (None if not found)."""
+    """Findings of one workflow file as dicts; `line` is the 1-based line of the job or trigger key."""
+    return PLATFORMS["github"].results(name, text, repo) or []
+
+
+def _security_results(name, text, repo):
+    """--security: the security rules (SEC1..SEC4) of one workflow file, in the same form as the findings."""
+    from workflowtrim.security import detect_security
     return [{"repo": repo, "file": name, "smell": s, "location": loc, "message": msg, "advisory": is_advisory(msg),
-             "line": line} for s, loc, msg, line in detect_with_lines(text)]
+             "line": line} for s, loc, msg, line in detect_security(text)]
 
 
 def _unparseable(text):
@@ -155,7 +165,7 @@ def _savings(args, repo, files, results, prices):
     from workflowtrim.savings import estimate, s1_job_names
     smells_by_file = {}
     for r in results:
-        if not r["advisory"]:                        # deliberate choices are not priced
+        if not r["advisory"] and not r["smell"].startswith("SEC"):   # choices and security rules are not priced
             smells_by_file.setdefault(r["file"], set()).add(r["smell"])
     names = s1_job_names(files, [(r["file"], r["location"]) for r in results if r["smell"] == "S1"])
     try:
@@ -271,6 +281,8 @@ def _run_remote(args):
         return 0
     log.info("%s: fetched %d workflow file(s)", repo, len(files))
     results = [r for name, text in files for r in _scan(name, text, repo)]
+    if args.security:
+        results += [r for name, text in files for r in _security_results(name, text, repo)]
     skipped = [name for name, text in files if _unparseable(text)]
     if skipped:
         print(f"Not analysed (not valid workflow YAML): {', '.join(skipped)}", file=sys.stderr)
@@ -290,66 +302,45 @@ def _run_remote(args):
     return 3 if _fails(results, args.fail_on) else 0
 
 
-def _repair_other(args, system, path, text, timeout):
-    """--repair / --write of one GitLab or Jenkins file. Returns True when a safety check failed."""
-    from workflowtrim import other_repair
-    repair_fn, check_fn = ((other_repair.repair_gitlab, other_repair.check_gitlab) if system == "GitLab CI"
-                           else (other_repair.repair_jenkins, other_repair.check_jenkins))
-    fixed, applied, left = repair_fn(text, timeout=timeout)
+def _repair_file(args, platform, path, text, timeout):
+    """--repair / --write of one file. Returns True when a safety check failed."""
+    from workflowtrim.repair import ActionlintError
+    fixed, applied, left = platform.repair(text, repo=args.target_repo, default_branch=args.branch, timeout=timeout) \
+        if not platform.experimental else platform.repair(text, timeout=timeout)
     out = sys.stderr if args.json else sys.stdout
     for smell, loc, reason in left:
         print(f"Not repaired: {smell} ({loc}): {reason}", file=out)
+    log.debug("%s: repairs applied: %s", path, ", ".join(f"{s} ({loc})" for s, loc in applied) or "none")
     if not applied:
-        print("No automatic repair is proposed for this file.\n", file=out)
+        if not args.json:
+            print("\nNo automatic repair is proposed for this file.\n")
         return False
-    checks = check_fn(text, fixed, applied)
+    started = time.perf_counter()
+    try:
+        checks = platform.check(text, fixed, applied)
+        log.debug("%s: safety checks took %.2f s", path, time.perf_counter() - started)
+    except ActionlintError as e:
+        raise SystemExit(f"cannot check the repair of '{path}': {e}. No repair is proposed.") from e
     if not args.json:
         print("\nRepairs:", ", ".join(f"{s} ({loc})" for s, loc in applied))
         print("Checks :", "  ".join(f"{'OK  ' if v else 'FAIL '}{k}" for k, v in checks.items()))
-        print("\n" + other_repair.diff(text, fixed, os.path.basename(path)))
+        print("\n" + platform.diff(text, fixed, os.path.basename(path)))
     if not all(checks.values()):
         print("A safety check failed: do NOT use this repair; fix the file by hand.", file=sys.stderr)
         return True
     if args.write:
-        root, ext = os.path.splitext(path)
-        saved = f"{root}.repaired{ext}" if ext else f"{path}.repaired"
+        saved = platform.repaired_path(path)
         with open(saved, "w", encoding="utf-8", newline="") as fh:
             fh.write(fixed)
         print(f"Saved: {saved}  (the original file is unchanged)", file=out)
     elif not args.json:
         print("Preview only. Add --write to save the repaired file next to the original.\n")
-    print(f"Validate it with the {'GitLab CI Lint' if system == 'GitLab CI' else 'Jenkins declarative linter'} "
-          "before use (no offline linter).", file=out)
+    if platform.experimental:
+        print(f"Validate it with the {platform.linter} before use (no offline linter).", file=out)
     return False
 
 
-def _scan_other(args, results_so_far, timeout=None):
-    """--gitlab / --jenkins. Returns (a file could not be analysed, a repair failed a safety check)."""
-    from workflowtrim.other_ci import detect_gitlab, detect_jenkins
-    bad = failed = False
-    for system, detect_fn, paths in (("GitLab CI", detect_gitlab, args.gitlab), ("Jenkins", detect_jenkins, args.jenkins)):
-        for path in paths:
-            try:
-                text = _read_local(path)
-            except (OSError, UnicodeDecodeError) as e:
-                raise SystemExit(f"cannot read '{path}': {e}") from e
-            found = detect_fn(text)
-            if found is None:
-                bad = True
-                print(f"{path}: not analysed: this does not look like a {system} file", file=sys.stderr)
-                continue
-            results = [{"repo": None, "file": path, "smell": smell, "location": loc, "message": msg,
-                        "advisory": is_advisory(msg), "line": line} for smell, loc, msg, line in found]
-            results_so_far.extend(results)
-            if not args.json:
-                _print_findings(results, f"{path}: {len(results)} finding(s)  [{system}, experimental]")
-            if args.repair or args.write:
-                failed = _repair_other(args, system, path, text, timeout) or failed
-    return bad, failed
-
-
 def _run_local(args):
-    from workflowtrim.repair import ActionlintError, check, diff, repair  # imported late: needs ruamel.yaml, actionlint
     failed_checks = False
     input_errors = False
     all_results = []
@@ -367,60 +358,35 @@ def _run_local(args):
             if not sep or not job.strip() or not minutes.strip().isdigit() or int(minutes) < 1:
                 raise SystemExit(f"--job-timeout '{item}': use JOB=MINUTES with a positive whole number")
             timeout[job.strip()] = int(minutes)
-    for path in args.file:
+    inputs = [(key, path) for key, paths in (("github", args.file), ("gitlab", args.gitlab), ("jenkins", args.jenkins))
+              for path in paths]
+    for key, path in inputs:
+        platform = PLATFORMS[key]
         try:
             text = _read_local(path)
         except (OSError, UnicodeDecodeError) as e:
             raise SystemExit(f"cannot read '{path}': {e}") from e
-        if _unparseable(text):
+        results = platform.results(path, text, None if platform.experimental else args.target_repo)
+        if results is None:
             input_errors = True
-            print(f"{path}: not analysed: the file is not valid workflow YAML (syntax error, or the top level "
-                  "is not a mapping). Fix the file and run again.", file=sys.stderr)
+            print(f"{path}: {platform.not_analysed()}", file=sys.stderr)
             continue
-        results = _scan(path, text, args.target_repo)
+        if args.security and not platform.experimental:
+            results += _security_results(path, text, args.target_repo)
         all_results.extend(results)
         log.info("%s: %d finding(s), %d advisory", path, len(results), sum(r["advisory"] for r in results))
         if not args.json:
-            _print_findings(results, f"{path}: {len(results)} finding(s)")
-        if not (args.repair or args.write):
-            continue
-        fixed, applied = repair(text, repo=args.target_repo, default_branch=args.branch, timeout=timeout)
-        log.debug("%s: repairs applied: %s", path, ", ".join(f"{s} ({loc})" for s, loc in applied) or "none")
-        if not applied:
-            if not args.json:
-                print("\nNo automatic repair is proposed for this file.\n")
-            continue
-        started = time.perf_counter()
-        try:
-            checks = check(text, fixed, applied)
-            log.debug("%s: safety checks took %.2f s", path, time.perf_counter() - started)
-        except ActionlintError as e:
-            raise SystemExit(f"cannot check the repair of '{path}': {e}. No repair is proposed.") from e
-        if not args.json:
-            print("\nRepairs:", ", ".join(f"{s} ({loc})" for s, loc in applied))
-            print("Checks :", "  ".join(f"{'OK  ' if v else 'FAIL '}{k}" for k, v in checks.items()))
-            print("\n" + diff(text, fixed, os.path.basename(path)))
-        if not all(checks.values()):
-            failed_checks = True
-            print("A safety check failed: do NOT use this repair; fix the file by hand.", file=sys.stderr)
-            continue
-        if args.write:
-            root, ext = os.path.splitext(path)
-            out = f"{root}.repaired{ext or '.yml'}"
-            with open(out, "w", encoding="utf-8", newline="") as fh:
-                fh.write(fixed)
-            print(f"Saved: {out}  (the original file is unchanged)", file=sys.stderr if args.json else sys.stdout)
-        elif not args.json:
-            print("Preview only. Add --write to save the repaired file next to the original.\n")
-    bad, failed = _scan_other(args, all_results, timeout)
-    input_errors, failed_checks = bad or input_errors, failed or failed_checks
+            tag = f"  [{platform.name}, experimental]" if platform.experimental else ""
+            _print_findings(results, f"{path}: {len(results)} finding(s){tag}")
+        if args.repair or args.write:
+            failed_checks = _repair_file(args, platform, path, text, timeout) or failed_checks
     if args.json:
         print(json.dumps(all_results, indent=2))
     if args.history:
         if input_errors:                             # a partial count would look like an improvement
             print("history: not saved, because a file could not be analysed", file=sys.stderr)
         else:
-            _record(args, args.target, len(args.file) + len(args.gitlab) + len(args.jenkins), all_results)
+            _record(args, args.target, len(inputs), all_results)
     if args.sarif:
         _write_sarif(args.sarif, all_results, remote=False)
     if failed_checks:

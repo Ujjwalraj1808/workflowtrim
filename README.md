@@ -183,6 +183,10 @@ In the web app (`streamlit run app.py`), choose **GitLab CI** or **Jenkins**, th
 
 Files pulled in with GitLab `include:` cannot be seen, so findings that they could settle are advisory. Jenkins files are read as text (comments and strings ignored), so shared libraries are not followed.
 
+## Security rules
+
+`--security` (or the checkbox in the web app) also reports unpinned actions (SEC1), unsafe `pull_request_target` (SEC2), broad token permissions (SEC3) and untrusted text expanded inside scripts (SEC4) in GitHub Actions workflows. Report only; not part of the study. Details: [docs/security.md](https://github.com/Ujjwalraj1808/workflowtrim/blob/dev/v1.4-fixes/docs/security.md).
+
 ## Web UI
 
 ```

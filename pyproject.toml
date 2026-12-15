@@ -42,7 +42,7 @@ Issues = "https://github.com/Ujjwalraj1808/workflowtrim/issues"
 workflowtrim = "workflowtrim.__main__:main"
 
 [tool.setuptools]
-packages = ["workflowtrim"]
+packages = ["workflowtrim", "workflowtrim.platforms"]
 
 [tool.setuptools.dynamic]
 version = { attr = "workflowtrim.__version__" }
