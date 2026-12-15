@@ -37,6 +37,29 @@ docker run --rm -v "${PWD}:/work" workflowtrim --dir .github/workflows
 
 The folder mounted on `/work` is the one that is read; `--write` and `--sarif` write there. The container runs as an ordinary user (uid 10001), so on Linux add `--user "$(id -u):$(id -g)"` when it has to write files.
 
+In another repository, as a GitHub Action (the step fails on findings that are not advisory):
+
+```yaml
+      - uses: actions/checkout@v7
+      - uses: Ujjwalraj1808/workflowtrim@<commit-sha>
+        with:
+          path: .github/workflows   # default
+          fail-on: finding          # default; "any" or "" (never fail)
+          sarif: ""                 # a file name, to upload with github/codeql-action/upload-sarif
+```
+
+As a [pre-commit](https://pre-commit.com) hook, which checks changed workflow files before each commit (`.pre-commit-config.yaml`):
+
+```yaml
+repos:
+  - repo: https://github.com/Ujjwalraj1808/workflowtrim
+    rev: <commit-sha>
+    hooks:
+      - id: workflowtrim
+```
+
+No release tag contains the action or the hook yet, so give a commit.
+
 For the web UI, the tests and the study scripts, use a clone. Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
 
 ```

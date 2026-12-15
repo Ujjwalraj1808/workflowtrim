@@ -41,7 +41,8 @@ def _build_parser():
     ap = argparse.ArgumentParser(prog="python -m workflowtrim", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repo", nargs="?", help="GitHub repository as owner/name (needs network; GITHUB_TOKEN recommended)")
-    ap.add_argument("--file", "-f", action="append", default=[], metavar="PATH", help="local workflow file (repeatable)")
+    ap.add_argument("--file", "-f", action="extend", nargs="+", default=[], metavar="PATH",
+                    help="local workflow file(s) (repeatable)")
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")

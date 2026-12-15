@@ -65,6 +65,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
 - Docker: `Dockerfile` (two stages, `python:3.12-slim`, non-root user, only the installed package) and
   `.dockerignore` (only the package files are sent to Docker). A CI job builds the image and runs a scan and a
   repair with its safety checks inside the container. The image is not published to a registry.
+- GitHub Action (`action.yml`, composite; installs the tool in its own virtual environment; inputs `path`,
+  `fail-on`, `sarif`, passed as environment variables) and pre-commit hook (`.pre-commit-hooks.yaml`, changed
+  files under `.github/workflows`). `--file` accepts several files. A CI job runs the action (passing and failing
+  case) and the hook. No release tag yet. Tests: `tests/test_action_and_hook.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

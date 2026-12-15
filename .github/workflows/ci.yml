@@ -80,6 +80,36 @@ jobs:
             tee "$RUNNER_TEMP/sample.log"
           grep -q "OK  no_new_actionlint_errors" "$RUNNER_TEMP/sample.log"
 
+  # the GitHub Action (action.yml) and the pre-commit hook of this repository, used the way others would use them
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Action on this repository (must pass)
+        uses: ./
+
+      - name: A workflow with a smell
+        run: |
+          mkdir -p sample
+          printf 'on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n' > sample/s.yml
+
+      - name: Action on the sample (must fail)
+        id: smelly
+        continue-on-error: true
+        uses: ./
+        with:
+          path: sample
+
+      - name: Check that it failed
+        env:
+          OUTCOME: ${{ steps.smelly.outcome }}
+        run: test "$OUTCOME" = failure
+
+      - name: Pre-commit hook on this repository (must pass)
+        run: pipx run pre-commit try-repo . workflowtrim --all-files
+
   # Findings of WorkflowTrim on this repository's workflows, shown in the Security tab (code scanning) and on
   # pull-request diffs. Only this job may write security events. Pull requests from forks get a read-only token,
   # so the job is skipped for them.
