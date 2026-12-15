@@ -73,7 +73,7 @@ python -m workflowtrim --dir .github/workflows -v                       # progre
 
 ```yaml
       - run: python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: workflowtrim.sarif
           category: workflowtrim

@@ -52,6 +52,9 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   Windows a closed pipe shows as OSError EINVAL; only errors of stdout itself are read that way).
 - CI: tests run with coverage and fail below 90% line coverage of `workflowtrim` and `app.py` (94% now;
   `pytest-cov` added to the `dev` extra). Tests: `tests/test_cli_pipe_logging.py`.
+- CI: a `code-scanning` job writes WorkflowTrim's findings on this repository's workflows as SARIF and uploads
+  them to GitHub code scanning (`github/codeql-action/upload-sarif@v4`). Only this job has `security-events:
+  write`; it is skipped for pull requests from forks (read-only token).
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

@@ -1,5 +1,6 @@
 # CI of WorkflowTrim itself: tests, lint, security scan, dependency audit, and WorkflowTrim run on this file.
-# The workflow is written to have none of the eight resource-waste smells (the last step checks that).
+# The workflow is written to have none of the eight resource-waste smells (the last test step checks that);
+# the code-scanning job uploads the findings as SARIF to the Security tab.
 name: CI
 
 on:
@@ -46,3 +47,33 @@ jobs:
 
       - name: WorkflowTrim on its own workflows
         run: python -m workflowtrim --dir .github/workflows --fail-on finding
+
+  # Findings of WorkflowTrim on this repository's workflows, shown in the Security tab (code scanning) and on
+  # pull-request diffs. Only this job may write security events. Pull requests from forks get a read-only token,
+  # so the job is skipped for them.
+  code-scanning:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: python -m pip install -r requirements.txt
+
+      - name: WorkflowTrim (SARIF)
+        run: python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif
+
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: workflowtrim.sarif
+          category: workflowtrim
