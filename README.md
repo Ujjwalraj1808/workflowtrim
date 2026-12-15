@@ -63,9 +63,20 @@ python -m workflowtrim --file ci.yml --write --target-repo owner/name --branch m
 python -m workflowtrim --file ci.yml --json
 python -m workflowtrim --dir .github/workflows                          # every *.yml / *.yaml in the folder
 python -m workflowtrim --dir .github/workflows --fail-on finding        # exit 3 on findings: fails a CI job
+python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif   # also write SARIF 2.1.0
 ```
 
-`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. `--fail-on finding` (findings that are not advisory) or `--fail-on any` (advisory ones too) makes findings fail the command; without it they do not change the exit code. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved), 3 findings with `--fail-on`. Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
+`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. `--fail-on finding` (findings that are not advisory) or `--fail-on any` (advisory ones too) makes findings fail the command; without it they do not change the exit code. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved), 3 findings with `--fail-on`.
+
+`--sarif FILE` also writes the findings as SARIF 2.1.0, the format of GitHub code scanning: each finding then appears in the repository's Security tab and on the pull-request diff, at the line of the job or trigger. Run the command from the repository root so the paths match. A job that uploads it (`security-events: write` is needed for the upload):
+
+```yaml
+      - run: python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: workflowtrim.sarif
+          category: workflowtrim
+``` Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
 
 Example output (illustrative; the findings of a live repository change as its workflows change):
 

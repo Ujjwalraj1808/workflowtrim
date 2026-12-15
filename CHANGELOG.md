@@ -41,6 +41,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   `.github/workflows`; `*.repaired.yml` files from `--write` are skipped). `--fail-on finding|any` exits with 3 when
   there are findings (non-advisory, or any), so the CLI can fail a CI job; input errors (1) and failed repair checks
   (2) take precedence. This repository's CI self-check now uses both. Tests: `tests/test_cli_dir_fail_on.py`.
+- SARIF 2.1.0 output: `--sarif FILE` (local files and repository scans) via `workflowtrim/sarif.py`. One rule per
+  smell; findings are warnings, advisory findings notes; locations are repository-relative paths with the line of
+  the job or trigger, so GitHub code scanning shows them on the file. The smell names now live in `sarif.SMELLS`
+  (the app reads them from there). Tests: `tests/test_sarif.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

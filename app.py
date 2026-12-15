@@ -12,18 +12,10 @@ from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.lines import detect_with_lines
 from workflowtrim.repair import ActionlintError, check, diff, repair
 from workflowtrim.rules import is_advisory
+from workflowtrim.sarif import SMELLS
 from workflowtrim.savings import estimate, job_timeouts
 
-SMELL_NAMES = {
-    "S1": "Missing job timeout",
-    "S2": "No PR run cancellation",
-    "S3": "Missing dependency cache",
-    "S4": "No path filtering",
-    "S5": "Unguarded scheduled run on forks",
-    "S6": "Duplicate triggers",
-    "S7": "Unnecessary full clone",
-    "S8": "Over-long artifact retention (storage)",
-}
+SMELL_NAMES = {sid: name for sid, (name, _) in SMELLS.items()}
 
 
 def api_error_message(e, repo):

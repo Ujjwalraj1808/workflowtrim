@@ -6,13 +6,15 @@ Scan a GitHub repository (detect only):
 Scan one or more local workflow files, optionally preview the repair (the original is never changed):
     python -m workflowtrim --file ci.yml [--file other.yml] [--dir .github/workflows] [--repair] [--write]
                            [--target-repo owner/name] [--branch main] [--timeout 15 | --job-timeout build=25]
-                           [--json] [--fail-on finding|any]
+                           [--json] [--sarif out.sarif] [--fail-on finding|any]
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
 your own run history) repairs; without them those repairs are not made. --job-timeout JOB=MINUTES (repeatable) sets
 the S1 timeout of one job; jobs without a value are left unchanged. --write saves <name>.repaired.yml next to
 the original and implies --repair. --dir scans every *.yml / *.yaml file directly in a folder (not its subfolders,
 as GitHub does for .github/workflows), except the *.repaired.yml files that --write creates.
+--sarif FILE also writes the findings as SARIF 2.1.0 (for GitHub code scanning; paths relative to the current folder,
+which should be the repository root). Works with a repository scan too.
 --fail-on finding (findings that are not advisory) or any (advisory ones too) makes the command exit with 3 when there
 are such findings, so it can fail a CI job; without it, findings do not change the exit code.
 Exit code: 0 on success, 1 on usage or input errors (including a local file that is not valid workflow YAML), 2 when
@@ -38,6 +40,7 @@ def _build_parser():
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
+    ap.add_argument("--sarif", metavar="FILE", help="also write the findings as SARIF 2.1.0 to FILE")
     ap.add_argument("--fail-on", dest="fail_on", choices=("finding", "any"),
                     help="exit with 3 when there are findings (finding: not advisory; any: advisory ones too)")
     ap.add_argument("--repair", action="store_true", help="preview the automatic repair of local files (diff + checks)")
@@ -88,6 +91,17 @@ def _fails(results, fail_on):
     return False
 
 
+def _write_sarif(path, results, remote):
+    """Write the SARIF log; a path that cannot be written ends the command with exit 1."""
+    from workflowtrim.sarif import to_sarif
+    try:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(to_sarif(results, remote=remote), fh, indent=2)
+    except OSError as e:
+        raise SystemExit(f"cannot write the SARIF file '{path}': {e}") from e
+    print(f"SARIF written: {path} ({len(results)} result(s))", file=sys.stderr)
+
+
 def _print_findings(results, header):
     print(header + "\n")
     for r in results:
@@ -109,6 +123,8 @@ def _run_remote(args):
         raise SystemExit(f"Network error while contacting the GitHub API: {e}") from e
     if not files:
         print(f"{repo}: no workflow files found")
+        if args.sarif:
+            _write_sarif(args.sarif, [], remote=True)     # an empty log, so an upload step still finds its file
         return 0
     results = [r for name, text in files for r in _scan(name, text, repo)]
     skipped = [name for name, text in files if _unparseable(text)]
@@ -118,6 +134,8 @@ def _run_remote(args):
         print(json.dumps(results, indent=2))
     else:
         _print_findings(results, f"{repo}: {len(files)} workflow file(s), {len(results)} finding(s)")
+    if args.sarif:
+        _write_sarif(args.sarif, results, remote=True)
     return 3 if _fails(results, args.fail_on) else 0
 
 
@@ -183,6 +201,8 @@ def _run_local(args):
             print("Preview only. Add --write to save the repaired file next to the original.\n")
     if args.json:
         print(json.dumps(all_results, indent=2))
+    if args.sarif:
+        _write_sarif(args.sarif, all_results, remote=False)
     if failed_checks:
         return 2
     if input_errors:
