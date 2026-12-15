@@ -27,6 +27,8 @@ The workflow `.github/workflows/publish.yml` uploads the package by hand and use
 3. On GitHub, create the two environments `testpypi` and `pypi` (Settings, Environments). Give `pypi` a required reviewer (yourself) as a last stop.
 4. Actions, **Publish package**, Run workflow, target `testpypi`. Then in a clean virtual environment: `pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ workflowtrim` and run `workflowtrim --version`.
 5. Same workflow with target `pypi`. Pre-release versions such as `1.4.0.dev0` are installed with `pip install --pre workflowtrim`; set the final version (see "Making a release") before the first upload that people are meant to rely on.
+Status (2026-12-15): steps 1 to 3 are done (accounts with 2FA, a pending publisher on both sites, the two GitHub environments). Step 4 cannot run yet: GitHub shows the **Run workflow** button only for a workflow file on the default branch, and `publish.yml` is on `dev/v1.4-fixes` only. A push to that branch runs the build and package check (upload skipped), which was checked and passes. The first real upload therefore waits until `publish.yml` is on `main`, together with the v1.4.0 release. A pending publisher does not reserve the name, so do the TestPyPI run soon after that.
+
 6. After the first upload, change "not on PyPI yet" in the README.
 
 [Back](index.md)
