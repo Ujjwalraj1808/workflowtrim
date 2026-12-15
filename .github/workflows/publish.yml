@@ -1,8 +1,12 @@
 # Publishes the package to TestPyPI or PyPI by hand (Actions tab -> Publish package -> Run workflow).
 # Uses PyPI Trusted Publishing: no token is stored anywhere. It is not triggered by a release or a tag, so it
-# never creates a Zenodo version. Set-up steps: docs/releasing.md ("Publishing to PyPI").
+# never creates a Zenodo version. The push trigger below only builds and checks the package (it lets GitHub register this
+# workflow while it is not on the default branch); the upload job runs only for a manual run. Set-up steps: docs/releasing.md ("Publishing to PyPI").
 name: Publish package
 on:
+  push:
+    branches: [dev/v1.4-fixes]
+    paths: [.github/workflows/publish.yml]
   workflow_dispatch:
     inputs:
       target:
@@ -32,6 +36,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publish:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
