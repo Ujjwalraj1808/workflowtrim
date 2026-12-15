@@ -61,9 +61,11 @@ python -m workflowtrim --file ci.yml                                   # finding
 python -m workflowtrim --file ci.yml --repair --target-repo owner/name --branch main --timeout 15
 python -m workflowtrim --file ci.yml --write --target-repo owner/name --branch main --timeout 15   # saves ci.repaired.yml next to ci.yml
 python -m workflowtrim --file ci.yml --json
+python -m workflowtrim --dir .github/workflows                          # every *.yml / *.yaml in the folder
+python -m workflowtrim --dir .github/workflows --fail-on finding        # exit 3 on findings: fails a CI job
 ```
 
-`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved). Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
+`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. `--fail-on finding` (findings that are not advisory) or `--fail-on any` (advisory ones too) makes findings fail the command; without it they do not change the exit code. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved), 3 findings with `--fail-on`. Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
 
 Example output (illustrative; the findings of a live repository change as its workflows change):
 

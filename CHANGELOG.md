@@ -37,6 +37,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   the `pull_request` (S2) or `schedule` (S5) trigger, or of the trigger in the location (S4, S6). The CLI prints
   `file:line` and its JSON has a `line` field; the app has a `line` column. `detect` is unchanged. On the 9,128
   RQ3 snapshot files every one of the 24,551 findings gets a line. Tests: `tests/test_lines.py`.
+- CLI `--dir FOLDER` scans every `*.yml` / `*.yaml` file directly in a folder (no subfolders, as GitHub reads
+  `.github/workflows`; `*.repaired.yml` files from `--write` are skipped). `--fail-on finding|any` exits with 3 when
+  there are findings (non-advisory, or any), so the CLI can fail a CI job; input errors (1) and failed repair checks
+  (2) take precedence. This repository's CI self-check now uses both. Tests: `tests/test_cli_dir_fail_on.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

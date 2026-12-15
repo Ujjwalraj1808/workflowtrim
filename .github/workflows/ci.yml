@@ -44,13 +44,5 @@ jobs:
       - name: Dependency audit (pip-audit)
         run: python -m pip_audit -r requirements.txt
 
-      - name: WorkflowTrim on its own workflow
-        run: |
-          python -m workflowtrim --file .github/workflows/ci.yml --json > own_findings.json
-          python - <<'PY'
-          import json
-          findings = [f for f in json.load(open("own_findings.json")) if not f["advisory"]]
-          for f in findings:
-              print(f"{f['smell']} {f['location']}: {f['message']}")
-          raise SystemExit(1 if findings else 0)
-          PY
+      - name: WorkflowTrim on its own workflows
+        run: python -m workflowtrim --dir .github/workflows --fail-on finding

@@ -4,15 +4,19 @@ Scan a GitHub repository (detect only):
     python -m workflowtrim owner/repo [--json]
 
 Scan one or more local workflow files, optionally preview the repair (the original is never changed):
-    python -m workflowtrim --file ci.yml [--file other.yml] [--repair] [--write]
+    python -m workflowtrim --file ci.yml [--file other.yml] [--dir .github/workflows] [--repair] [--write]
                            [--target-repo owner/name] [--branch main] [--timeout 15 | --job-timeout build=25]
-                           [--json]
+                           [--json] [--fail-on finding|any]
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
 your own run history) repairs; without them those repairs are not made. --job-timeout JOB=MINUTES (repeatable) sets
 the S1 timeout of one job; jobs without a value are left unchanged. --write saves <name>.repaired.yml next to
-the original and implies --repair. Exit code: 0 on success, 1 on usage or input errors (including a local file that
-is not valid workflow YAML), 2 when a repair fails one of its safety checks.
+the original and implies --repair. --dir scans every *.yml / *.yaml file directly in a folder (not its subfolders,
+as GitHub does for .github/workflows), except the *.repaired.yml files that --write creates.
+--fail-on finding (findings that are not advisory) or any (advisory ones too) makes the command exit with 3 when there
+are such findings, so it can fail a CI job; without it, findings do not change the exit code.
+Exit code: 0 on success, 1 on usage or input errors (including a local file that is not valid workflow YAML), 2 when
+a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
 """
 import argparse
 import json
@@ -31,7 +35,11 @@ def _build_parser():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("repo", nargs="?", help="GitHub repository as owner/name (needs network; GITHUB_TOKEN recommended)")
     ap.add_argument("--file", "-f", action="append", default=[], metavar="PATH", help="local workflow file (repeatable)")
+    ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
+                    help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
+    ap.add_argument("--fail-on", dest="fail_on", choices=("finding", "any"),
+                    help="exit with 3 when there are findings (finding: not advisory; any: advisory ones too)")
     ap.add_argument("--repair", action="store_true", help="preview the automatic repair of local files (diff + checks)")
     ap.add_argument("--write", action="store_true", help="save <name>.repaired.yml next to each repaired local file")
     ap.add_argument("--timeout", type=int, help="minutes for the S1 repair (from your own run history)")
@@ -59,6 +67,25 @@ def _unparseable(text):
     """True when the detector cannot analyse the text (YAML syntax error, or the top level is not a mapping).
     `detect` returns no findings for such a file, which must not be reported as a clean file."""
     return parse(text) is None
+
+
+def _dir_files(folder):
+    """Workflow files directly in `folder`, sorted; *.repaired.yml / *.repaired.yaml (written by --write) left out."""
+    if not os.path.isdir(folder):
+        raise SystemExit(f"'{folder}' is not a folder")
+    names = sorted(n for n in os.listdir(folder)
+                   if n.lower().endswith((".yml", ".yaml")) and not n.lower().endswith((".repaired.yml", ".repaired.yaml"))
+                   and os.path.isfile(os.path.join(folder, n)))
+    return [os.path.join(folder, n) for n in names]
+
+
+def _fails(results, fail_on):
+    """True when --fail-on is set and the results contain findings of that kind."""
+    if fail_on == "any":
+        return bool(results)
+    if fail_on == "finding":
+        return any(not r["advisory"] for r in results)
+    return False
 
 
 def _print_findings(results, header):
@@ -91,7 +118,7 @@ def _run_remote(args):
         print(json.dumps(results, indent=2))
     else:
         _print_findings(results, f"{repo}: {len(files)} workflow file(s), {len(results)} finding(s)")
-    return 0
+    return 3 if _fails(results, args.fail_on) else 0
 
 
 def _run_local(args):
@@ -156,7 +183,11 @@ def _run_local(args):
             print("Preview only. Add --write to save the repaired file next to the original.\n")
     if args.json:
         print(json.dumps(all_results, indent=2))
-    return 2 if failed_checks else (1 if input_errors else 0)
+    if failed_checks:
+        return 2
+    if input_errors:
+        return 1
+    return 3 if _fails(all_results, args.fail_on) else 0
 
 
 def main(argv=None):
@@ -164,13 +195,18 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = _build_parser()
     args = ap.parse_args(argv)
-    if args.repo and args.file:
-        ap.error("give either a GitHub repository or --file, not both")
+    if args.repo and (args.file or args.dir):
+        ap.error("give either a GitHub repository or --file / --dir, not both")
+    if args.dir:
+        found = [f for d in args.dir for f in _dir_files(d)]
+        if not found:
+            raise SystemExit(f"no *.yml / *.yaml workflow file in {', '.join(args.dir)}")
+        args.file = args.file + [f for f in found if f not in args.file]
     if not args.repo and not args.file:
         print(__doc__)
         return 1
     if args.repo and (args.repair or args.write):
-        ap.error("--repair / --write work on local files (--file); the repository scan is detect-only")
+        ap.error("--repair / --write work on local files (--file / --dir); the repository scan is detect-only")
     return _run_remote(args) if args.repo else _run_local(args)
 
 
