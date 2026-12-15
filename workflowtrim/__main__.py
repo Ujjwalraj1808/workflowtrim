@@ -1,7 +1,9 @@
 """WorkflowTrim command line.
 
 Scan a GitHub repository (detect only):
-    python -m workflowtrim owner/repo [--json]
+    python -m workflowtrim owner/repo [--json] [--savings [--days 90] [--max-runs 300] [--prices prices.json]]
+--savings also estimates the job-minutes and cost that S1 and S2 wasted, per job, from the run history (set
+GITHUB_TOKEN: it reads one page per run). With --json the output is then {"findings": [...], "savings": {...}}.
 
 Scan one or more local workflow files, optionally preview the repair (the original is never changed):
     python -m workflowtrim --file ci.yml [--file other.yml] [--dir .github/workflows] [--repair] [--write]
@@ -46,6 +48,12 @@ def _build_parser():
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
+    ap.add_argument("--savings", action="store_true",
+                    help="repository scan: estimate wasted job-minutes and cost (S1, S2) from the run history")
+    ap.add_argument("--days", type=int, default=90, help="with --savings: history window in days (default 90)")
+    ap.add_argument("--max-runs", type=int, default=300, dest="max_runs",
+                    help="with --savings: most recent runs to read, one API call each (default 300)")
+    ap.add_argument("--prices", metavar="FILE", help="with --savings: JSON file of runner label: USD per minute")
     ap.add_argument("--version", action="version", version=f"workflowtrim {__version__}")
     ap.add_argument("--verbose", "-v", action="count", default=0,
                     help="show progress on stderr (-v); -vv also shows API calls and timings")
@@ -118,10 +126,46 @@ def _print_findings(results, header):
         print(f"{r['smell']}  {where:<32} {r['location']:<20} {r['message']}")
 
 
+def _savings(args, repo, files, results, prices):
+    """The run-history estimate of the repository scan (--savings)."""
+    from workflowtrim.savings import estimate, s1_job_names
+    smells_by_file = {}
+    for r in results:
+        if not r["advisory"]:                        # deliberate choices are not priced
+            smells_by_file.setdefault(r["file"], set()).add(r["smell"])
+    names = s1_job_names(files, [(r["file"], r["location"]) for r in results if r["smell"] == "S1"])
+    try:
+        return estimate(repo, smells_by_file, days=args.days, max_runs=args.max_runs, s1_job_names=names, prices=prices,
+                        progress=lambda i, n: log.info("reading jobs of run %d/%d", i, n))
+    except requests.RequestException as e:
+        raise SystemExit(f"the run history of {repo} could not be read: {e}") from e
+
+
+def _print_savings(s):
+    print(f"\nEstimated waste from {s['runs']} completed runs" + (f" ({s['from']} to {s['to']})" if s["runs"] else "")
+          + f": {s['minutes']} job-minutes, ${s['cost_usd']}")
+    print(f"  S1 (timeout): {s['S1']['minutes']} min, ${s['S1']['cost_usd']}    "
+          f"S2 (cancel superseded PR runs): {s['S2']['minutes']} min, ${s['S2']['cost_usd']}")
+    if s["by_job"]:
+        print("\n  minutes    cost  runs  job")
+        for r in s["by_job"][:15]:
+            print(f"  {r['minutes']:>7}  {'$' + format(r['cost_usd'], '.2f'):>6}  {r['runs']:>4}  {r['file']}: {r['job']}")
+        if len(s["by_job"]) > 15:
+            print(f"  ... and {len(s['by_job']) - 15} more jobs (--json lists all)")
+    print("  Only S1 and S2 are estimated. Cost is at list price (standard runners are free for public repositories).")
+
+
 def _run_remote(args):
     repo = args.repo
     if not valid_repo(repo):
         raise SystemExit(f"'{repo}' is not an owner/name repository (letters, digits, '-', '_' and '.' only)")
+    prices = None
+    if args.prices:                                   # read before any API call
+        from workflowtrim.savings import load_prices
+        try:
+            prices = load_prices(args.prices)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"--prices '{args.prices}': {e}") from e
     try:
         files = fetch_workflows(repo)
     except requests.HTTPError as e:
@@ -140,10 +184,13 @@ def _run_remote(args):
     skipped = [name for name, text in files if _unparseable(text)]
     if skipped:
         print(f"Not analysed (not valid workflow YAML): {', '.join(skipped)}", file=sys.stderr)
+    savings = _savings(args, repo, files, results, prices) if args.savings else None
     if args.json:
-        print(json.dumps(results, indent=2))
+        print(json.dumps({"findings": results, "savings": savings} if args.savings else results, indent=2))
     else:
         _print_findings(results, f"{repo}: {len(files)} workflow file(s), {len(results)} finding(s)")
+        if savings:
+            _print_savings(savings)
     if args.sarif:
         _write_sarif(args.sarif, results, remote=True)
     return 3 if _fails(results, args.fail_on) else 0
@@ -309,6 +356,12 @@ def _main(argv=None):
     _setup_logging(args.verbose)
     if args.repo and (args.file or args.dir):
         ap.error("give either a GitHub repository or --file / --dir, not both")
+    if args.savings and not args.repo:
+        ap.error("--savings needs a GitHub repository (owner/name): it reads the run history")
+    if args.prices and not args.savings:
+        ap.error("--prices is used with --savings")
+    if args.days < 1 or args.max_runs < 1:
+        ap.error("--days and --max-runs must be positive")
     if args.dir:
         found = [f for d in args.dir for f in _dir_files(d)]
         log.info("--dir: %d workflow file(s) in %s", len(found), ", ".join(args.dir))

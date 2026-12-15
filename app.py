@@ -13,7 +13,7 @@ from workflowtrim.lines import detect_with_lines
 from workflowtrim.repair import ActionlintError, check, diff, repair
 from workflowtrim.rules import is_advisory
 from workflowtrim.sarif import SMELLS
-from workflowtrim.savings import estimate, job_timeouts
+from workflowtrim.savings import estimate, job_timeouts, s1_job_names
 
 SMELL_NAMES = {sid: name for sid, (name, _) in SMELLS.items()}
 
@@ -61,13 +61,13 @@ def build_repairs(repo, files, branch, durations):
 
 
 @st.cache_data(persist="disk", show_spinner=False)
-def cached_estimate(repo, smells_by_file, day):
+def cached_estimate(repo, smells_by_file, day, s1_names):
     """day = today's date, so the same repo on the same day is read from the disk cache
     (survives a Streamlit restart). The progress bar lives inside: Streamlit's cache
     cannot update an element created outside the cached function."""
     bar = st.progress(0, text="Reading run history...")
     try:
-        return estimate(repo, smells_by_file, days=90,
+        return estimate(repo, smells_by_file, days=90, s1_job_names=s1_names,
                         progress=lambda i, n: bar.progress(i / n, text=f"Reading jobs of run {i}/{n}..."))
     finally:
         bar.empty()                        # also when the API fails (errors are not cached)
@@ -96,8 +96,10 @@ if st.button("Analyze", type="primary") and repo.strip():
     waste = df[~df["advisory"]]               # advisory findings are deliberate choices: not counted, not priced
     # sorted lists, not sets: set order changes between Python processes and would break the disk-cache key
     smells_by_file = waste.groupby("file")["smell"].apply(lambda s: sorted(set(s))).to_dict()
+    s1 = waste[waste["smell"] == "S1"]
+    names = s1_job_names(files, list(zip(s1["file"], s1["location"])))
     try:
-        savings = cached_estimate(repo.strip(), smells_by_file, date.today().isoformat())
+        savings = cached_estimate(repo.strip(), smells_by_file, date.today().isoformat(), names)
     except API_ERRORS as e:                   # run history is optional: findings and most repairs still work
         savings = None
         st.warning(f"Run history could not be read, so savings are not estimated and S1 is not repaired. "
@@ -160,3 +162,6 @@ if st.button("Analyze", type="primary") and repo.strip():
          s2["cost_usd"]),
         ("S1", "Failed/cancelled job-minutes beyond the history timeout", s1["jobs"], s1["minutes"], s1["cost_usd"]),
     ], columns=["smell", "what", "count", "minutes wasted", "cost (USD)"]), width="stretch", hide_index=True)
+    if savings.get("by_job"):
+        st.markdown("**By job** (S1 and S2 together)")
+        st.dataframe(pd.DataFrame(savings["by_job"]), width="stretch", hide_index=True)

@@ -147,6 +147,24 @@ Enter a repository, click **Analyze**: summary metrics, a smell distribution cha
 - **Cost:** minutes × GitHub-hosted runner rate by OS, taken from the job labels (Linux $0.006, Windows $0.010, macOS $0.062 per minute; GitHub list price for standard hosted runners since 1 Jan 2026).
 - S3, S4 and S5 are not estimated: they need data the run history does not provide (per-run changed files, fork runs, install-step timings).
 
+**From the command line** (set `GITHUB_TOKEN`; one API call per run):
+
+```
+python -m workflowtrim owner/repo --savings                                  # last 90 days, up to 300 runs
+python -m workflowtrim owner/repo --savings --days 30 --max-runs 100 --json
+python -m workflowtrim owner/repo --savings --prices prices.json
+```
+
+The estimate is also listed **per job** (in the CLI and the web UI). Only jobs that have the smell are counted: a job that already sets `timeout-minutes` adds no S1 minutes.
+
+**Prices.** A JSON file of runner label: USD per minute replaces or extends the list prices, for example for larger or self-hosted runners:
+
+```json
+{"linux": 0.006, "ubuntu-latest-8-cores": 0.022, "self-hosted": 0}
+```
+
+`linux`, `windows` and `macos` replace the price of that OS; any other key is matched against the job's runner labels, and `self-hosted` wins over other labels. Without a file every job is priced by its OS.
+
 Jobs are fetched with 8 parallel requests. In the web UI, results are cached on disk per repository per day, so analysing the same repository again on the same day is instant, also after a Streamlit restart (clear with **⋮ → Clear cache**).
 
 ## Building a dataset

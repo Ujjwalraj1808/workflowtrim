@@ -18,7 +18,11 @@ closed), so jobs are required for correct durations.
 
 S3, S4, S5 need extra data (commit file lists, fork runs, install-step times)
 and are not estimated here.
+
+Prices (v1.4): RATES are the list prices of the standard GitHub-hosted runners. A price file (load_prices) can
+change them or price other runners by their label (larger runners, "self-hosted": 0).
 """
+import json
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -93,6 +97,48 @@ def _os(job):
     if "macos" in labels:
         return "macos"
     return "linux"
+
+
+def load_prices(path):
+    """{runner label (lower case): USD per minute} from a JSON file such as
+    {"linux": 0.006, "windows": 0.01, "ubuntu-latest-8-cores": 0.022, "self-hosted": 0}.
+    "linux", "windows" and "macos" replace the list prices; any other key is a runner label. Raises ValueError."""
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)                            # json.JSONDecodeError is a ValueError
+    if not isinstance(data, dict) or not data:
+        raise ValueError("the price file must be a JSON object of runner label: USD per minute")
+    out = {}
+    for label, price in data.items():
+        if isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 <= price < math.inf:
+            raise ValueError(f"price of '{label}' must be a number of USD per minute, 0 or more")
+        out[label.strip().lower()] = float(price)
+    return out
+
+
+def _rate(job, prices=None):
+    """USD per minute of a job. With a price file: "self-hosted" wins, then any other runner label of the job that
+    has a price (never the OS names), then the price of the job's OS. Without one: the list price of the OS."""
+    if prices:
+        labels = [label.lower() for label in job.get("labels") or []]
+        for label in sorted(labels, key=lambda x: x != "self-hosted"):
+            if label in prices and label not in RATES:
+                return prices[label]
+        return prices.get(_os(job), RATES[_os(job)])
+    return RATES[_os(job)]
+
+
+def s1_job_names(files, s1_findings):
+    """{file: [display names of its jobs that have S1]} for estimate(), so that jobs which already set
+    timeout-minutes are not counted. files: (name, text) pairs; s1_findings: (file, job key) pairs."""
+    texts = dict(files)
+    out = {}
+    for file, key in s1_findings:
+        wf = parse(texts.get(file, ""))
+        jobs = wf.get("jobs") if wf else None
+        job = jobs.get(key) if isinstance(jobs, dict) else None
+        if isinstance(job, dict):
+            out.setdefault(file, []).append(str(job.get("name") or key))
+    return out
 
 
 def timeouts_from_runs(completed, multiplier=TIMEOUT_MULTIPLIER):
@@ -172,7 +218,7 @@ S1_CONCLUSIONS = ("failure", "cancelled", "timed_out")   # conclusions of jobs t
 
 
 def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MULTIPLIER, s1_job_names=None,
-                       timeouts=None, s1_conclusions=S1_CONCLUSIONS, s1_job_filter=None):
+                       timeouts=None, s1_conclusions=S1_CONCLUSIONS, s1_job_filter=None, prices=None):
     """runs: run dicts from the API; jobs_by_run: {run_id: [job dicts]};
     smells_by_file: {"ci.yml": {"S1", "S2"}}.
     s1_job_names: optional {"ci.yml": [display names of the jobs with S1]}; when given, S1 counts only
@@ -181,10 +227,12 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
     "minutes", "cost_usd" (S1 and S2 together; minutes both would save are counted once),
     "job_minutes" (all finished jobs),
     "by_conclusion": {conclusion: {"jobs", "minutes"}} of the minutes in "minutes",
+    "by_job": [{"file", "job", "runs", "minutes", "cost_usd"}] of the minutes in "minutes", largest first,
     "S1_success_over": successful jobs of S1 jobs that ran longer than the timeout (a timeout would have stopped
     them: the cost of a too short timeout; not subtracted from the saving)}.
     timeouts: optional {file: minutes} used instead of the values derived from `runs` (hold-out evaluation:
-    derive them from earlier runs, evaluate on later ones). s1_conclusions: which job conclusions count as S1 waste.
+    derive them from earlier runs, evaluate on later ones). prices: optional price file (load_prices).
+    s1_conclusions: which job conclusions count as S1 waste.
     s1_job_filter: optional callable(job, minutes) -> bool that replaces the conclusion test (for example to count a job
     that ended `cancelled` only when it ran to the platform limit, which is how GitHub reports a job killed by its timeout)."""
     patterns = {f: [job_name_pattern(n) for n in names] for f, names in (s1_job_names or {}).items()}
@@ -196,7 +244,8 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
                 start, end = _ts(j["started_at"]), _ts(j["completed_at"])
                 if end > start:
                     jobs.append({"start": start, "end": end, "conclusion": j.get("conclusion"),
-                                 "rate": RATES[_os(j)], "name": j.get("name", "")})
+                                 "rate": _rate(j, prices), "name": j.get("name", ""),
+                                 "file": run["path"].rsplit("/", 1)[-1]})
         if not jobs:
             continue
         head_repo = (run.get("head_repository") or {}).get("full_name") or ""
@@ -260,6 +309,16 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
         c = by_conclusion.setdefault(label, {"jobs": 0, "minutes": 0.0})
         c["jobs"] += 1
         c["minutes"] = round(c["minutes"] + (j["end"] - max(stop, j["start"])).total_seconds() / 60, 1)
+    by_job = {}
+    for stop, j in cut.values():
+        minutes = (j["end"] - max(stop, j["start"])).total_seconds() / 60
+        row = by_job.setdefault((j["file"], j["name"]), {"runs": 0, "minutes": 0.0, "cost_usd": 0.0})
+        row["runs"] += 1
+        row["minutes"] += minutes
+        row["cost_usd"] += minutes * j["rate"]
+    rows = [{"file": f, "job": n, "runs": r["runs"], "minutes": round(r["minutes"], 1), "cost_usd": round(r["cost_usd"], 2)}
+            for (f, n), r in by_job.items()]
+    rows.sort(key=lambda r: (-r["minutes"], r["file"], r["job"]))
     dates = [r["created"] for r in completed]
     return {
         "runs": len(completed),
@@ -271,14 +330,16 @@ def estimate_from_runs(runs, jobs_by_run, smells_by_file, multiplier=TIMEOUT_MUL
         "minutes": round(total_min, 1),
         "cost_usd": round(total_cost, 2),
         "by_conclusion": by_conclusion,
+        "by_job": rows,
         "S1_success_over": {"jobs": success_over["jobs"], "minutes": round(success_over["minutes"], 1)},
         "job_minutes": round(sum((j["end"] - j["start"]).total_seconds() / 60
                                  for run in completed for j in run["jobs"]), 1),
     }
 
 
-def estimate(repo, smells_by_file, days=90, max_runs=MAX_RUNS, progress=None):
-    """progress: optional callback(done, total) called after each run's jobs are fetched."""
+def estimate(repo, smells_by_file, days=90, max_runs=MAX_RUNS, progress=None, s1_job_names=None, prices=None):
+    """progress: optional callback(done, total) called after each run's jobs are fetched.
+    s1_job_names, prices: see estimate_from_runs."""
     runs = [r for r in fetch_runs(repo, days, max_runs) if r["conclusion"] != "skipped"]
     jobs_by_run = {}
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -287,6 +348,6 @@ def estimate(repo, smells_by_file, days=90, max_runs=MAX_RUNS, progress=None):
             jobs_by_run[futures[fut]] = fut.result()
             if progress:
                 progress(i, len(runs))
-    result = estimate_from_runs(runs, jobs_by_run, smells_by_file)
+    result = estimate_from_runs(runs, jobs_by_run, smells_by_file, s1_job_names=s1_job_names, prices=prices)
     result["job_durations"] = job_durations(runs, jobs_by_run)   # for job_timeouts (per-job S1 repair)
     return result
