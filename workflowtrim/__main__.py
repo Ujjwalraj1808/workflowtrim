@@ -31,6 +31,7 @@ import time
 
 import requests
 
+from workflowtrim import __version__
 from workflowtrim.fetch import fetch_workflows, valid_repo
 from workflowtrim.lines import detect_with_lines
 from workflowtrim.rules import is_advisory, parse
@@ -44,6 +45,7 @@ def _build_parser():
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
+    ap.add_argument("--version", action="version", version=f"workflowtrim {__version__}")
     ap.add_argument("--verbose", "-v", action="count", default=0,
                     help="show progress on stderr (-v); -vv also shows API calls and timings")
     ap.add_argument("--sarif", metavar="FILE", help="also write the findings as SARIF 2.1.0 to FILE")

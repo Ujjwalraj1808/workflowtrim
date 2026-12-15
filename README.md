@@ -21,7 +21,14 @@ WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repositor
 
 ## Installation
 
-Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
+To use only the command line tool, install it from GitHub (not on PyPI yet):
+
+```
+pip install "git+https://github.com/Ujjwalraj1808/workflowtrim.git"
+workflowtrim --version
+```
+
+For the web UI, the tests and the study scripts, use a clone. Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
 
 ```
 python -m venv .venv
@@ -130,7 +137,7 @@ python rq2_sample.py     # once: draws the fixed sample (seed 2026) and writes r
 python rq2_score.py      # after labelling: kappa + agreement, disagreements, then precision / recall / F1
 ```
 
-The sample has 100 random workflow files (sheet `recall`, every smell labelled Y/N without seeing the detector output) and 50 detector findings per smell (sheet `precision`, labelled TP/FP). Sampled files are saved in `rq2/files/` so labels refer to a fixed snapshot. Two annotators label independently following [ANNOTATION.md](ANNOTATION.md); disagreements are resolved in `rq2/resolved.csv`.
+The sample has 100 random workflow files (sheet `recall`, every smell labelled Y/N without seeing the detector output) and 50 detector findings per smell (sheet `precision`, labelled TP/FP). Sampled files are saved in `rq2/files/` so labels refer to a fixed snapshot. Two annotators label independently following [ANNOTATION.md](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/ANNOTATION.md); disagreements are resolved in `rq2/resolved.csv`.
 
 ## RQ3: repair correctness
 
@@ -142,7 +149,7 @@ python rq3_repair.py --minutes 9     # same, stopping after 9 minutes; run again
 
 `rq3_snapshot.py` makes a sparse, shallow clone of each included repository and copies `.github/workflows/*.yml|yaml` to `rq3/files/`; `rq3/snapshot.csv` records the commit SHA and date of each snapshot. `rq3_repair.py` repairs each smell in isolation and all smells together (S1 with a fixed 30-minute timeout, since no run history is used here; S4 and S7 are detect-only), and checks that the result parses, the repaired smell is gone, jobs and steps are unchanged, actionlint reports no new error, a second repair changes nothing and no new smell appears. Progress is saved in `rq3/progress.jsonl`, so the run can be stopped and continued.
 
-Outputs: `rq3/findings.csv` (every finding: repaired, skipped with reason, or detect-only), `rq3/repairs.csv` (checks and diff size per file and scope) and `rq3/review.xlsx` (a fixed random sample of 20 diffs per repairable smell for manual review, see [rq3/REVIEW.md](rq3/REVIEW.md); `rq3/pilot_sample.csv` lists the discarded pilot sample, which is excluded).
+Outputs: `rq3/findings.csv` (every finding: repaired, skipped with reason, or detect-only), `rq3/repairs.csv` (checks and diff size per file and scope) and `rq3/review.xlsx` (a fixed random sample of 20 diffs per repairable smell for manual review, see [rq3/REVIEW.md](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/rq3/REVIEW.md); `rq3/pilot_sample.csv` lists the discarded pilot sample, which is excluded).
 
 Manual review: two reviewers labelled the 120 diffs independently (`rq3/review_A.xlsx`, `rq3/review_B.xlsx`) and resolved the 21 disagreements together (`rq3/disagreements.xlsx`). `python rq3_review_score.py` prints agreement, Cohen's kappa and the final verdict per smell and writes `rq3/review_resolved.csv`: 100 of 120 repairs correct (83.3%, 95% Wilson CI 75.7–88.9%), 11 incorrect, 9 unsure; raw agreement 82.5%, kappa 0.33.
 
@@ -272,11 +279,11 @@ Fixes found in an independent audit (`workflowtrim/repair.py`, tests in `tests/t
 
 Archived releases on Zenodo: v1.0 [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010) (16 Oct 2026), v1.1 [10.5281/zenodo.23422658](https://doi.org/10.5281/zenodo.23422658) (16 Oct 2026) and v1.2 [10.5281/zenodo.23517075](https://doi.org/10.5281/zenodo.23517075) (21 Oct 2026, latest; verified in the DataCite and GitHub release records on 1 Dec 2026). The audited working copy is not a release.
 
-Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](CITATION.cff).
+Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/CITATION.cff).
 
 ## License
 
-The code is released under the [MIT License](LICENSE). The workflow files in `rq2/files/` and `rq3/files/` and the run histories in `rq4/raw/` were collected from public GitHub repositories and remain under the licenses of those repositories; they are included only so that the study can be reproduced.
+The code is released under the [MIT License](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/LICENSE). The workflow files in `rq2/files/` and `rq3/files/` and the run histories in `rq4/raw/` were collected from public GitHub repositories and remain under the licenses of those repositories; they are included only so that the study can be reproduced.
 
 One snapshot, `rq3/files/DefinitelyTyped__DefinitelyTyped__CI.yml`, contains a GitHub token string. It is the DefinitelyTyped project's own intentionally public token (the file's comment says so, and it has no permissions on any repository); it is kept because the snapshot is part of the study data and is not a secret of this project.
 

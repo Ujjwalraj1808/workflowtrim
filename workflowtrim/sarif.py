@@ -6,6 +6,7 @@ the repository root with forward slashes, which is what GitHub needs to show a f
 import os
 import pathlib
 
+from . import __version__
 from .rules import ADVISORY, RULES_VERSION
 
 TOOL_URI = "https://github.com/Ujjwalraj1808/workflowtrim"
@@ -57,6 +58,6 @@ def to_sarif(results, remote=False, base=None):
         })
     return {"$schema": SCHEMA, "version": "2.1.0",
             "runs": [{"tool": {"driver": {"name": "WorkflowTrim", "informationUri": TOOL_URI,
-                                          "semanticVersion": "1.4.0-dev", "version": f"rules {RULES_VERSION}",
+                                          "semanticVersion": __version__.replace(".dev0", "-dev"), "version": f"rules {RULES_VERSION}",
                                           "rules": rules}},
                       "results": out}]}

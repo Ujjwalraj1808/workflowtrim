@@ -11,3 +11,8 @@ fork/
 .coverage
 .coverage.*
 htmlcov/
+
+# package build output
+build/
+dist/
+*.egg-info/

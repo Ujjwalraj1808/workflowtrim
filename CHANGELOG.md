@@ -57,6 +57,11 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   write`; it is skipped for pull requests from forks (read-only token).
 - CI: `actions/checkout@v7` and `actions/setup-python@v7` (Node.js 24); the v4 / v5 versions ran on the deprecated
   Node.js 20 and GitHub warned on every run.
+- Packaging: the package builds as a wheel and sdist that pass `twine check`. One version number
+  (`workflowtrim.__version__`, 1.4.0.dev0), `--version`, SPDX licence, classifiers and project links. Dependencies
+  are ranges that start at the tested versions (`requirements.txt` still pins exact versions for the study). CI
+  builds the wheel, installs it in a clean environment and runs it. Not published to PyPI. Tests:
+  `tests/test_packaging.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

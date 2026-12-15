@@ -48,6 +48,17 @@ jobs:
       - name: WorkflowTrim on its own workflows
         run: python -m workflowtrim --dir .github/workflows --fail-on finding
 
+      - name: Package builds and installs (wheel in a clean environment)
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          python -m venv "$RUNNER_TEMP/pkg"
+          "$RUNNER_TEMP/pkg/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          pkg/bin/workflowtrim --version
+          pkg/bin/workflowtrim --dir "$GITHUB_WORKSPACE/.github/workflows" --fail-on finding
+
   # Findings of WorkflowTrim on this repository's workflows, shown in the Security tab (code scanning) and on
   # pull-request diffs. Only this job may write security events. Pull requests from forks get a read-only token,
   # so the job is skipped for them.
