@@ -1,0 +1,365 @@
+{
+ "repo": "Ujjwalraj1808/workflowtrim",
+ "responses": {
+  "/repos/Ujjwalraj1808/workflowtrim/contents/.github/workflows": {
+   "status": 404,
+   "headers": {
+    "x-ratelimit-remaining": "26"
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs?status=completed&per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "25"
+   },
+   "json": {
+    "total_count": 7,
+    "workflow_runs": [
+     {
+      "id": 49459440120,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T03:59:50Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     },
+     {
+      "id": 49459073118,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T03:56:55Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     },
+     {
+      "id": 49453552877,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T03:15:47Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     },
+     {
+      "id": 49452661341,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T03:09:12Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     },
+     {
+      "id": 49451483610,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T03:00:39Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     },
+     {
+      "id": 49450149234,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T02:50:52Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     },
+     {
+      "id": 49449706459,
+      "path": ".github/workflows/ci.yml",
+      "head_branch": "dev/v1.4-fixes",
+      "event": "pull_request",
+      "created_at": "2026-12-15T02:47:39Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/workflowtrim"
+      }
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49459440120/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "24"
+   },
+   "json": {
+    "total_count": 4,
+    "jobs": [
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:59:52Z",
+      "completed_at": "2026-12-15T04:00:32Z"
+     },
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:59:53Z",
+      "completed_at": "2026-12-15T04:01:22Z"
+     },
+     {
+      "name": "docker",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:59:52Z",
+      "completed_at": "2026-12-15T04:00:12Z"
+     },
+     {
+      "name": "action",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:59:52Z",
+      "completed_at": "2026-12-15T04:00:18Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49459073118/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "23"
+   },
+   "json": {
+    "total_count": 4,
+    "jobs": [
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:56:58Z",
+      "completed_at": "2026-12-15T03:57:31Z"
+     },
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:56:58Z",
+      "completed_at": "2026-12-15T03:58:21Z"
+     },
+     {
+      "name": "action",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:56:58Z",
+      "completed_at": "2026-12-15T03:57:22Z"
+     },
+     {
+      "name": "docker",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:56:58Z",
+      "completed_at": "2026-12-15T03:57:21Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49453552877/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "22"
+   },
+   "json": {
+    "total_count": 4,
+    "jobs": [
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:15:49Z",
+      "completed_at": "2026-12-15T03:16:27Z"
+     },
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:15:49Z",
+      "completed_at": "2026-12-15T03:16:44Z"
+     },
+     {
+      "name": "docker",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:15:49Z",
+      "completed_at": "2026-12-15T03:16:15Z"
+     },
+     {
+      "name": "action",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:15:49Z",
+      "completed_at": "2026-12-15T03:16:18Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49452661341/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "21"
+   },
+   "json": {
+    "total_count": 3,
+    "jobs": [
+     {
+      "name": "docker",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:09:14Z",
+      "completed_at": "2026-12-15T03:09:35Z"
+     },
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:09:14Z",
+      "completed_at": "2026-12-15T03:09:56Z"
+     },
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:09:14Z",
+      "completed_at": "2026-12-15T03:10:48Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49451483610/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "20"
+   },
+   "json": {
+    "total_count": 2,
+    "jobs": [
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:00:42Z",
+      "completed_at": "2026-12-15T03:02:07Z"
+     },
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T03:00:42Z",
+      "completed_at": "2026-12-15T03:01:25Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49450149234/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "19"
+   },
+   "json": {
+    "total_count": 2,
+    "jobs": [
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T02:50:54Z",
+      "completed_at": "2026-12-15T02:51:36Z"
+     },
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T02:50:54Z",
+      "completed_at": "2026-12-15T02:51:46Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/workflowtrim/actions/runs/49449706459/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "18"
+   },
+   "json": {
+    "total_count": 2,
+    "jobs": [
+     {
+      "name": "code-scanning",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T02:47:42Z",
+      "completed_at": "2026-12-15T02:48:26Z"
+     },
+     {
+      "name": "test",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-15T02:47:42Z",
+      "completed_at": "2026-12-15T02:48:41Z"
+     }
+    ]
+   }
+  }
+ }
+}

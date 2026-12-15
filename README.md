@@ -246,6 +246,8 @@ python jss_extra.py              # RQ1 co-occurrence; RQ4 per-repository shares 
 
 ## Running the tests
 
+`tests/test_recorded_api.py` runs the tool against answers recorded from the real GitHub API (no network, no token). To record them again: `python tests/record_github_fixtures.py owner/name tests/fixtures/github/<name>.json`, then update the expected values in the test.
+
 ```
 python -m pytest -q
 python -m pytest -q --cov=workflowtrim --cov=app --cov-report=term-missing --cov-fail-under=90   # as in CI (needs pytest-cov)

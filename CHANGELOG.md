@@ -76,6 +76,9 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
 - History: `--history FILE` stores each scan's counts (and savings estimate) in SQLite and prints the change since
   the previous scan of the same repository or folder; `--show-history` lists them. A scan with a file that could
   not be analysed is not stored. Tests: `tests/test_history.py`.
+- Tests against recorded GitHub API answers of two of the author's own public repositories (`tests/fixtures/github`,
+  only the fields the tool reads), replayed without network or token. `tests/record_github_fixtures.py` records
+  them again. Tests: `tests/test_recorded_api.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
