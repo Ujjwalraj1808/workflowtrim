@@ -28,6 +28,15 @@ pip install "git+https://github.com/Ujjwalraj1808/workflowtrim.git"
 workflowtrim --version
 ```
 
+Or run it in Docker, from a clone of this repository:
+
+```
+docker build -t workflowtrim .
+docker run --rm -v "${PWD}:/work" workflowtrim --dir .github/workflows
+```
+
+The folder mounted on `/work` is the one that is read; `--write` and `--sarif` write there. The container runs as an ordinary user (uid 10001), so on Linux add `--user "$(id -u):$(id -g)"` when it has to write files.
+
 For the web UI, the tests and the study scripts, use a clone. Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
 
 ```

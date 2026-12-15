@@ -59,6 +59,27 @@ jobs:
           pkg/bin/workflowtrim --version
           pkg/bin/workflowtrim --dir "$GITHUB_WORKSPACE/.github/workflows" --fail-on finding
 
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t workflowtrim:ci .
+
+      - name: Scan and repair inside the container
+        run: |
+          docker run --rm workflowtrim:ci --version
+          docker run --rm -v "$PWD:/work:ro" workflowtrim:ci --dir .github/workflows --fail-on finding
+          # a sample with a missing timeout: the repair and its actionlint safety check must run in the image
+          mkdir "$RUNNER_TEMP/sample"
+          printf 'on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n' \
+            > "$RUNNER_TEMP/sample/s.yml"
+          docker run --rm -v "$RUNNER_TEMP/sample:/work:ro" workflowtrim:ci --file s.yml --repair --timeout 15 |
+            tee "$RUNNER_TEMP/sample.log"
+          grep -q "OK  no_new_actionlint_errors" "$RUNNER_TEMP/sample.log"
+
   # Findings of WorkflowTrim on this repository's workflows, shown in the Security tab (code scanning) and on
   # pull-request diffs. Only this job may write security events. Pull requests from forks get a read-only token,
   # so the job is skipped for them.

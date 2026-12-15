@@ -62,6 +62,9 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   are ranges that start at the tested versions (`requirements.txt` still pins exact versions for the study). CI
   builds the wheel, installs it in a clean environment and runs it. Not published to PyPI. Tests:
   `tests/test_packaging.py`.
+- Docker: `Dockerfile` (two stages, `python:3.12-slim`, non-root user, only the installed package) and
+  `.dockerignore` (only the package files are sent to Docker). A CI job builds the image and runs a scan and a
+  repair with its safety checks inside the container. The image is not published to a registry.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
