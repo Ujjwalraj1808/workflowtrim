@@ -1,6 +1,6 @@
 # Web app and public demo
 
-Local: `pip install -r demo/requirements.txt`, then `streamlit run app.py`.
+Local: `pip install -r demo/requirements.txt`, then `streamlit run app.py`. Every scan of a repository is remembered (counts only, in `workflowtrim_history.db`, or the file named in `WORKFLOWTRIM_HISTORY`), and the **Trend** chart shows how its smells change from scan to scan. The public demo keeps no history.
 
 Free public demo on [Streamlit Community Cloud](https://share.streamlit.io):
 

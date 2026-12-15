@@ -3,12 +3,14 @@
 Run:  set GITHUB_TOKEN=ghp_...   then   streamlit run app.py
 """
 import os
+import sqlite3
 from datetime import date
 
 import pandas as pd
 import requests
 import streamlit as st
 
+from workflowtrim import history
 from workflowtrim.fetch import API, _headers, fetch_workflows, valid_repo
 from workflowtrim.lines import detect_with_lines
 from workflowtrim.platforms import PLATFORMS
@@ -61,6 +63,36 @@ def build_repairs(repo, files, branch, durations):
         if applied:
             repairs[name] = (fixed, applied, check(text, fixed, applied))
     return repairs
+
+
+def history_path():
+    """Where scans are remembered for the trend chart: WORKFLOWTRIM_HISTORY, else a file next to the app. A public
+    demo (WORKFLOWTRIM_DEMO) keeps no history unless a path is set: its disk is shared by all visitors."""
+    explicit = os.environ.get("WORKFLOWTRIM_HISTORY")
+    if explicit:
+        return explicit
+    return None if os.environ.get("WORKFLOWTRIM_DEMO") else "workflowtrim_history.db"
+
+
+def remember_scan(repo, files, df, savings):
+    """Store this scan and return the stored scans of the repository (oldest first), or None when no history is
+    kept or it cannot be written. Only counts are stored: no workflow text, no token."""
+    path = history_path()
+    if not path:
+        return None
+    results = df[["smell", "advisory"]].to_dict("records")
+    try:
+        history.record(path, repo, len(files), results, savings)
+        return history.rows(path, repo)
+    except (sqlite3.Error, OSError, ValueError) as e:
+        st.warning(f"The scan history could not be saved, so there is no trend: {e}")
+        return None
+
+
+def trend_frame(scans):
+    """DataFrame (index: time of the scan) with the smells found per smell id, for the trend chart."""
+    frame = pd.DataFrame([{"at": pd.to_datetime(s["at"]), **s["by_smell"]} for s in scans]).set_index("at")
+    return frame.fillna(0).astype(int).reindex(columns=[k for k in SMELL_NAMES if k in frame.columns])
 
 
 @st.cache_data(persist="disk", show_spinner=False)
@@ -188,6 +220,8 @@ if st.button("Analyze", type="primary") and repo.strip():
     else:
         c4.metric("Est. waste", "n/a")
 
+    scans = remember_scan(repo.strip(), files, df, savings)
+
     left, right = st.columns([1, 2])
     with left:
         st.subheader("Smells by type")
@@ -206,6 +240,19 @@ if st.button("Analyze", type="primary") and repo.strip():
                          width="stretch", hide_index=True)
         else:
             st.write("No security findings.")
+
+    if scans is not None:
+        st.subheader("Trend")
+        if len(scans) < 2:
+            st.info("First scan of this repository saved. Scan it again later (after a fix, or next week) to see how "
+                    "the smells change.")
+        else:
+            frame = trend_frame(scans)
+            st.line_chart(frame)
+            first, last = scans[0], scans[-1]
+            st.caption(f"{len(scans)} scans, {first['at'][:10]} to {last['at'][:10]}: {first['findings']} smells then, "
+                       f"{last['findings']} now ({last['findings'] - first['findings']:+d}). Only counts are stored, in "
+                       f"{history_path()}.")
 
     st.subheader("Repairs")
     st.caption("S4 (path filter) and S7 (full clone) are reported but not repaired: paths-ignore can leave "

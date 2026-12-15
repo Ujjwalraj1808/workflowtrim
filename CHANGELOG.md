@@ -87,6 +87,8 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   Data API. It never writes to the default branch or merges, opens no second pull request while one of its own is
   open, and deletes its branch if the pull request fails. With `--savings`, S1 is repaired per job. Tests:
   `tests/test_pull_request.py` (fake GitHub).
+- Web app: a Trend chart of the smells found by each earlier scan of the same repository (only counts are stored,
+  in `workflowtrim_history.db` or `WORKFLOWTRIM_HISTORY`; the public demo keeps none). Tests: `tests/test_app_trend.py`.
 - Common adapter engine `workflowtrim/platforms/` (GitHub Actions, GitLab CI, Jenkins); replaces `other_ci.py` and
   `other_repair.py`. `rules.py` and `repair.py` are only wrapped. Tests: `tests/test_platforms.py`.
 - Security rules SEC1..SEC4, opt-in with `--security` (`workflowtrim/security.py`). Tests: `tests/test_security.py`.
