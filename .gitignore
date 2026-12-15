@@ -6,3 +6,8 @@ pr/
 fork/
 .venv/
 .ruff_cache/
+
+# test coverage data (pytest --cov)
+.coverage
+.coverage.*
+htmlcov/
