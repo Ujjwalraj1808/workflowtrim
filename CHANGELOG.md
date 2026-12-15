@@ -73,6 +73,9 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   the web UI), and a price file for other rates and runner labels. The CLI and the web UI now count S1 minutes only
   for jobs that have S1 (before, the web UI also counted jobs of the same file that already set
   `timeout-minutes`). Without a price file the rates are unchanged. Tests: `tests/test_prices_and_job_savings.py`.
+- History: `--history FILE` stores each scan's counts (and savings estimate) in SQLite and prints the change since
+  the previous scan of the same repository or folder; `--show-history` lists them. A scan with a file that could
+  not be analysed is not stored. Tests: `tests/test_history.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 

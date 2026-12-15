@@ -19,6 +19,8 @@ as GitHub does for .github/workflows), except the *.repaired.yml files that --wr
 which should be the repository root). Works with a repository scan too.
 --fail-on finding (findings that are not advisory) or any (advisory ones too) makes the command exit with 3 when there
 are such findings, so it can fail a CI job; without it, findings do not change the exit code.
+--history FILE stores the counts of each scan (and the --savings estimate) in a local SQLite file and prints the
+change since the previous scan of the same repository or folder on stderr; --show-history lists the stored scans.
 -v shows progress on stderr, -vv also API calls and timings.
 Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
@@ -28,6 +30,7 @@ import errno
 import json
 import logging
 import os
+import sqlite3
 import sys
 import time
 
@@ -54,6 +57,10 @@ def _build_parser():
     ap.add_argument("--max-runs", type=int, default=300, dest="max_runs",
                     help="with --savings: most recent runs to read, one API call each (default 300)")
     ap.add_argument("--prices", metavar="FILE", help="with --savings: JSON file of runner label: USD per minute")
+    ap.add_argument("--history", metavar="FILE",
+                    help="store the counts of each scan in this SQLite file and show the change since the last one")
+    ap.add_argument("--show-history", action="store_true", dest="show_history",
+                    help="print the scans stored in --history (of the given repository or folder, else all); no scan")
     ap.add_argument("--version", action="version", version=f"workflowtrim {__version__}")
     ap.add_argument("--verbose", "-v", action="count", default=0,
                     help="show progress on stderr (-v); -vv also shows API calls and timings")
@@ -155,6 +162,39 @@ def _print_savings(s):
     print("  Only S1 and S2 are estimated. Cost is at list price (standard runners are free for public repositories).")
 
 
+def _record(args, target, files, results, savings=None):
+    """--history: store this scan and say on stderr what changed since the last scan of the same target."""
+    from workflowtrim import history
+    try:
+        row, previous = history.record(args.history, target, files, results, savings)
+    except (sqlite3.Error, OSError, ValueError) as e:
+        raise SystemExit(f"cannot write the history file '{args.history}': {e}") from e
+    print(history.compare(row, previous), file=sys.stderr)
+
+
+def _show_history(args, target):
+    from workflowtrim import history
+    if not os.path.isfile(args.history):
+        raise SystemExit(f"no history file '{args.history}' (run a scan with --history first)")
+    try:
+        found = history.rows(args.history, target)
+    except (sqlite3.Error, OSError, ValueError) as e:
+        raise SystemExit(f"cannot read the history file '{args.history}': {e}") from e
+    if args.json:
+        print(json.dumps(found, indent=2))
+        return 0
+    if not found:
+        print("no scans stored" + (f" for {target}" if target else ""))
+        return 0
+    print(f"{'date (UTC)':<20} {'findings':>8} {'advisory':>8} {'minutes':>8} {'cost':>7}  target")
+    for r in found:
+        minutes = "-" if r["minutes"] is None else r["minutes"]
+        cost = "-" if r["cost_usd"] is None else "$" + format(r["cost_usd"], ".2f")
+        print(f"{r['at'].replace('T', ' ').rstrip('Z'):<20} {r['findings']:>8} {r['advisory']:>8} {minutes:>8} {cost:>7}  "
+              f"{r['target']}")
+    return 0
+
+
 def _run_remote(args):
     repo = args.repo
     if not valid_repo(repo):
@@ -191,6 +231,8 @@ def _run_remote(args):
         _print_findings(results, f"{repo}: {len(files)} workflow file(s), {len(results)} finding(s)")
         if savings:
             _print_savings(savings)
+    if args.history:
+        _record(args, args.target, len(files) - len(skipped), results, savings)
     if args.sarif:
         _write_sarif(args.sarif, results, remote=True)
     return 3 if _fails(results, args.fail_on) else 0
@@ -262,6 +304,11 @@ def _run_local(args):
             print("Preview only. Add --write to save the repaired file next to the original.\n")
     if args.json:
         print(json.dumps(all_results, indent=2))
+    if args.history:
+        if input_errors:                             # a partial count would look like an improvement
+            print("history: not saved, because a file could not be analysed", file=sys.stderr)
+        else:
+            _record(args, args.target, len(args.file), all_results)
     if args.sarif:
         _write_sarif(args.sarif, all_results, remote=False)
     if failed_checks:
@@ -362,6 +409,12 @@ def _main(argv=None):
         ap.error("--prices is used with --savings")
     if args.days < 1 or args.max_runs < 1:
         ap.error("--days and --max-runs must be positive")
+    if args.show_history and not args.history:
+        ap.error("--show-history needs --history FILE")
+    # the name under which scans are stored: the repository, else the folders (or files) as absolute paths
+    args.target = args.repo or ";".join(sorted(os.path.abspath(p) for p in (args.dir or args.file))) or None
+    if args.show_history:
+        return _show_history(args, args.target)
     if args.dir:
         found = [f for d in args.dir for f in _dir_files(d)]
         log.info("--dir: %d workflow file(s) in %s", len(found), ", ".join(args.dir))

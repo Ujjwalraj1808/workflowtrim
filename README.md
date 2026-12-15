@@ -165,6 +165,16 @@ The estimate is also listed **per job** (in the CLI and the web UI). Only jobs t
 
 `linux`, `windows` and `macos` replace the price of that OS; any other key is matched against the job's runner labels, and `self-hosted` wins over other labels. Without a file every job is priced by its OS.
 
+**History.** `--history FILE` stores the counts of each scan (and the savings estimate) in a local SQLite file and says what changed since the previous scan of the same repository or folder; `--show-history` lists the stored scans:
+
+```
+python -m workflowtrim --dir .github/workflows --history workflowtrim.db
+python -m workflowtrim --dir .github/workflows --history workflowtrim.db --show-history
+python -m workflowtrim owner/repo --savings --history workflowtrim.db
+```
+
+Only counts are stored, no workflow text and no token.
+
 Jobs are fetched with 8 parallel requests. In the web UI, results are cached on disk per repository per day, so analysing the same repository again on the same day is instant, also after a Streamlit restart (clear with **⋮ → Clear cache**).
 
 ## Building a dataset

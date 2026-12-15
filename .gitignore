@@ -16,3 +16,6 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+
+# scan history written by --history
+*.db
