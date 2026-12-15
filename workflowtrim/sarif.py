@@ -8,7 +8,7 @@ import pathlib
 
 from .rules import ADVISORY, RULES_VERSION
 
-TOOL_URI = "https://github.com/Ujjwalraj1808/WorkflowTrim"
+TOOL_URI = "https://github.com/Ujjwalraj1808/workflowtrim"
 SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 
 SMELLS = {                               # names and reasons as in the README smell catalogue
