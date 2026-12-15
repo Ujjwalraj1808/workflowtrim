@@ -10,6 +10,7 @@ Scan one or more local workflow files, optionally preview the repair (the origin
     python -m workflowtrim --file ci.yml [--file other.yml] [--dir .github/workflows] [--repair] [--write]
                            [--target-repo owner/name] [--branch main] [--timeout 15 | --job-timeout build=25]
                            [--json] [--sarif out.sarif] [--fail-on finding|any] [-v | -vv]
+    python -m workflowtrim [--gitlab .gitlab-ci.yml] [--jenkins Jenkinsfile]
 
 --target-repo / --branch / --timeout enable the S5 (fork guard), S6 (push branches) and S1 (timeout, minutes taken from
 your own run history) repairs; without them those repairs are not made. --job-timeout JOB=MINUTES (repeatable) sets
@@ -25,6 +26,8 @@ change since the previous scan of the same repository or folder on stderr; --sho
 --pr previews a pull request (one commit on a new branch, into the default branch) with the repairs that pass every
 safety check; --create-pr opens it as a draft (--no-draft: a normal one). Nothing is ever merged or written to the
 default branch. With --savings, S1 is fixed too.
+--gitlab FILE and --jenkins FILE scan a .gitlab-ci.yml or Jenkinsfile for the same kinds of waste (experimental,
+detect-only, not part of the study); --json, --sarif, --fail-on and --history work with them too.
 -v shows progress on stderr, -vv also API calls and timings.
 Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
@@ -54,6 +57,10 @@ def _build_parser():
                     help="local workflow file(s) (repeatable)")
     ap.add_argument("--dir", "-d", action="append", default=[], metavar="FOLDER",
                     help="scan every *.yml / *.yaml file in a folder, e.g. .github/workflows (repeatable)")
+    ap.add_argument("--gitlab", action="extend", nargs="+", default=[], metavar="PATH",
+                    help="GitLab CI file(s) to scan (experimental, detect-only)")
+    ap.add_argument("--jenkins", action="extend", nargs="+", default=[], metavar="PATH",
+                    help="Jenkinsfile(s) to scan (experimental, detect-only)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
     ap.add_argument("--savings", action="store_true",
                     help="repository scan: estimate wasted job-minutes and cost (S1, S2) from the run history")
@@ -282,6 +289,29 @@ def _run_remote(args):
     return 3 if _fails(results, args.fail_on) else 0
 
 
+def _scan_other(args, results_so_far):
+    """--gitlab / --jenkins: detect-only. Returns True when a file could not be analysed."""
+    from workflowtrim.other_ci import detect_gitlab, detect_jenkins
+    bad = False
+    for system, detect_fn, paths in (("GitLab CI", detect_gitlab, args.gitlab), ("Jenkins", detect_jenkins, args.jenkins)):
+        for path in paths:
+            try:
+                text = _read_local(path)
+            except (OSError, UnicodeDecodeError) as e:
+                raise SystemExit(f"cannot read '{path}': {e}") from e
+            found = detect_fn(text)
+            if found is None:
+                bad = True
+                print(f"{path}: not analysed: this does not look like a {system} file", file=sys.stderr)
+                continue
+            results = [{"repo": None, "file": path, "smell": smell, "location": loc, "message": msg,
+                        "advisory": is_advisory(msg), "line": line} for smell, loc, msg, line in found]
+            results_so_far.extend(results)
+            if not args.json:
+                _print_findings(results, f"{path}: {len(results)} finding(s)  [{system}, experimental]")
+    return bad
+
+
 def _run_local(args):
     from workflowtrim.repair import ActionlintError, check, diff, repair  # imported late: needs ruamel.yaml, actionlint
     failed_checks = False
@@ -346,13 +376,14 @@ def _run_local(args):
             print(f"Saved: {out}  (the original file is unchanged)", file=sys.stderr if args.json else sys.stdout)
         elif not args.json:
             print("Preview only. Add --write to save the repaired file next to the original.\n")
+    input_errors = _scan_other(args, all_results) or input_errors
     if args.json:
         print(json.dumps(all_results, indent=2))
     if args.history:
         if input_errors:                             # a partial count would look like an improvement
             print("history: not saved, because a file could not be analysed", file=sys.stderr)
         else:
-            _record(args, args.target, len(args.file), all_results)
+            _record(args, args.target, len(args.file) + len(args.gitlab) + len(args.jenkins), all_results)
     if args.sarif:
         _write_sarif(args.sarif, all_results, remote=False)
     if failed_checks:
@@ -445,8 +476,10 @@ def _main(argv=None):
     ap = _build_parser()
     args = ap.parse_args(argv)
     _setup_logging(args.verbose)
-    if args.repo and (args.file or args.dir):
-        ap.error("give either a GitHub repository or --file / --dir, not both")
+    if args.repo and (args.file or args.dir or args.gitlab or args.jenkins):
+        ap.error("give either a GitHub repository or --file / --dir / --gitlab / --jenkins, not both")
+    if (args.repair or args.write) and (args.gitlab or args.jenkins) and not (args.file or args.dir):
+        ap.error("--repair / --write are for GitHub Actions files; --gitlab and --jenkins are detect-only")
     if args.savings and not args.repo:
         ap.error("--savings needs a GitHub repository (owner/name): it reads the run history")
     if args.prices and not args.savings:
@@ -466,7 +499,7 @@ def _main(argv=None):
     if args.show_history and not args.history:
         ap.error("--show-history needs --history FILE")
     # the name under which scans are stored: the repository, else the folders (or files) as absolute paths
-    args.target = args.repo or ";".join(sorted(os.path.abspath(p) for p in (args.dir or args.file))) or None
+    args.target = args.repo or ";".join(sorted(os.path.abspath(p) for p in (args.dir or args.file) + args.gitlab + args.jenkins)) or None
     if args.show_history:
         return _show_history(args, args.target)
     if args.dir:
@@ -475,7 +508,7 @@ def _main(argv=None):
         if not found:
             raise SystemExit(f"no *.yml / *.yaml workflow file in {', '.join(args.dir)}")
         args.file = args.file + [f for f in found if f not in args.file]
-    if not args.repo and not args.file:
+    if not args.repo and not args.file and not args.gitlab and not args.jenkins:
         print(__doc__)
         return 1
     if args.repo and (args.repair or args.write):

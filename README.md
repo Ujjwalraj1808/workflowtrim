@@ -142,6 +142,27 @@ The files are read at the current commit of the default branch; only files whose
 
 The token in `GITHUB_TOKEN` must be allowed to change workflow files: a fine-grained token with Contents, Pull requests and Workflows set to Read and write for that repository, or a classic token with the `repo` and `workflow` scopes. The `GITHUB_TOKEN` of a GitHub Actions run cannot change workflow files, so this runs from your own machine.
 
+## GitLab CI and Jenkins (experimental, detect-only)
+
+```
+python -m workflowtrim --gitlab .gitlab-ci.yml
+python -m workflowtrim --jenkins Jenkinsfile
+```
+
+The same kinds of waste, translated to each system. Nothing is repaired. These checks have **not been evaluated on a labelled data set** and are not part of the WorkflowTrim study, which covers GitHub Actions only. `--json`, `--sarif`, `--fail-on` and `--history` work with them.
+
+| Smell | GitLab CI | Jenkins |
+|---|---|---|
+| S1 | job has no `timeout` | no `timeout` in the Jenkinsfile |
+| S2 | no job is `interruptible: true` | superseded builds are not aborted |
+| S3 | installs dependencies without `cache` | not checked |
+| S4 | no `rules: changes` (advisory) | not checked |
+| S6 | branch and merge-request pipelines for one commit | not checked |
+| S7 | `GIT_DEPTH: 0` | `shallow: false` |
+| S8 | artifacts without `expire_in` | artifacts archived without `buildDiscarder` |
+
+Files pulled in with GitLab `include:` cannot be seen, so findings that they could settle are advisory. Jenkins files are read as text (comments and strings ignored), so shared libraries are not followed.
+
 ## Web UI
 
 ```

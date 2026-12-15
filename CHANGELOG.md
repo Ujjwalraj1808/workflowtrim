@@ -84,7 +84,10 @@ The detector, the repairs, the savings estimator and all study scripts are uncha
   repairs that pass every safety check, and writes one commit on a new `workflowtrim/fix-...` branch with the Git
   Data API. It never writes to the default branch or merges, opens no second pull request while one of its own is
   open, and deletes its branch if the pull request fails. With `--savings`, S1 is repaired per job. Tests:
-  `tests/test_pull_request.py` (fake GitHub; not yet run against the real API with a token).
+  `tests/test_pull_request.py` (fake GitHub).
+- GitLab CI and Jenkins, detect-only and experimental: `--gitlab FILE`, `--jenkins FILE` (`workflowtrim/other_ci.py`).
+  Heuristics translated from the smell catalogue, not evaluated on a labelled data set and not part of the study.
+  Tests: `tests/test_other_ci.py`.
 
 ## Unreleased (main, 8 Dec 2026): detector rules v0.6, repair v0.12
 
