@@ -7,6 +7,15 @@ v1.4 development by Ujjwal Raj.
 The detector, the savings estimator and all study scripts are unchanged. The repairs make the same changes; only
 where the added lines are placed differs in some files (first entry below). Published result files are not regenerated.
 
+- CLI: a local file that is valid YAML but has no `jobs:` section (for example a config file given by mistake) is
+  now reported as "not analysed ... not a GitHub Actions workflow" and the command exits with 1, like a file with a
+  YAML syntax error. Before, it printed `0 finding(s)`. A repository scan lists such files on stderr. The detector
+  (`rules.detect`) is unchanged. Tests: `tests/test_cli_invalid_yaml.py`.
+- CI: a `compat` job installs the package with its own dependencies only and runs the tool's tests on Python 3.10,
+  3.11 and 3.13 (Ubuntu) and 3.12 (Windows); the main job stays on Python 3.12 with the pinned study packages.
+  `pyproject.toml` lists the supported Python versions.
+- `CONTRIBUTING.md`, `SECURITY.md` and issue forms (wrong finding or repair, bug, feature request).
+
 - Repairs add only the lines they need in two more cases. In a file without a final newline, S8 puts
   `retention-days` above the last key instead of after it (before, `path: |` became `path: |-` and its last line was
   rewritten; found on `apache/unomi`, `unomi-ci-docs.yml`). A key added to a job, step or `with:` block now stays

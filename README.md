@@ -400,6 +400,11 @@ Fixes found in an independent audit (`workflowtrim/repair.py`, tests in `tests/t
 
 **Baseline check** (`experiments_v05/run_khatami_original.py`, results in `experiments_v05/results/baseline_original_v12/`): the original check functions of the Khatami et al. detector (gha-ci-detector 0.0.3) give the same output as the transcription in `rq2_baseline.py` on all 400 file-smell pairs of the 100 recall files.
 
+## Contributing and security
+
+Reports of wrong findings or repairs are the most useful help: see [CONTRIBUTING.md](CONTRIBUTING.md) and the issue
+forms. Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## Citation
 
 Archived releases on Zenodo: v1.0 [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010) (16 Oct 2026), v1.1 [10.5281/zenodo.23422658](https://doi.org/10.5281/zenodo.23422658) (16 Oct 2026) and v1.2 [10.5281/zenodo.23517075](https://doi.org/10.5281/zenodo.23517075) (21 Oct 2026, latest; verified in the DataCite and GitHub release records on 1 Dec 2026). The audited working copy is not a release.

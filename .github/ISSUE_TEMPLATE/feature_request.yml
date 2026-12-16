@@ -1,0 +1,15 @@
+name: Feature request
+description: A new rule, platform or option.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: For a new rule, show a workflow that wastes CI minutes or storage and how much.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your proposal
