@@ -53,3 +53,32 @@ def test_repair_is_not_attempted_on_a_broken_file(tmp_path, capsys):
 
 def test_detector_behaviour_is_unchanged():
     assert detect(BROKEN) == [] and detect(NOT_A_MAPPING) == []
+
+
+NO_JOBS = "hello: world\n"                     # valid YAML mapping, but not a workflow (no `jobs:`)
+
+
+def test_mapping_without_jobs_is_not_reported_as_clean(tmp_path, capsys):
+    rc = main(["--file", _write(tmp_path, "config.yml", NO_JOBS)])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    assert "0 finding(s)" not in out
+    assert "config.yml" in err and "no `jobs:` section" in err and "not valid workflow YAML" not in err
+
+
+def test_mapping_without_jobs_in_dir_scan(tmp_path, capsys):
+    _write(tmp_path, "config.yml", NO_JOBS)
+    _write(tmp_path, "ok.yml", GOOD)
+    rc = main(["--dir", str(tmp_path)])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    assert "ok.yml: 2 finding(s)" in out and "config.yml" in err
+
+
+def test_syntax_error_message_is_unchanged(tmp_path, capsys):
+    main(["--file", _write(tmp_path, "bad.yml", BROKEN)])
+    assert "not valid workflow YAML" in capsys.readouterr().err
+
+
+def test_detector_still_returns_nothing_for_a_mapping_without_jobs():
+    assert detect(NO_JOBS) == []

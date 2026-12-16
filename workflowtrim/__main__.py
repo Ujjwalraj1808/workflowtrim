@@ -32,7 +32,7 @@ study. --json, --sarif, --fail-on and --history work with them too.
 --security also reports security problems of GitHub Actions files (unpinned actions, pull_request_target, broad
 permissions, untrusted input in scripts); they are never repaired automatically.
 -v shows progress on stderr, -vv also API calls and timings.
-Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML), 2 when
+Exit code: 0 on success, 1 on usage or input errors (or when the reader of the output stops early, as with | head) (including a local file that is not valid workflow YAML or has no `jobs:` section), 2 when
 a repair fails one of its safety checks, 3 when --fail-on finds findings. The first of 2, 1, 3 that applies wins.
 """
 import argparse
@@ -49,7 +49,8 @@ import requests
 from workflowtrim import __version__
 from workflowtrim.fetch import fetch_workflows, valid_repo
 from workflowtrim.platforms import PLATFORMS
-from workflowtrim.rules import is_advisory, parse
+from workflowtrim.platforms.github import is_workflow
+from workflowtrim.rules import is_advisory
 
 
 def _build_parser():
@@ -118,9 +119,9 @@ def _security_results(name, text, repo):
 
 
 def _unparseable(text):
-    """True when the detector cannot analyse the text (YAML syntax error, or the top level is not a mapping).
-    `detect` returns no findings for such a file, which must not be reported as a clean file."""
-    return parse(text) is None
+    """True when the detector cannot analyse the text (YAML syntax error, a top level that is not a mapping, or no
+    `jobs:` section). `detect` returns no findings for such a file, which must not be reported as a clean file."""
+    return not is_workflow(text)
 
 
 def _dir_files(folder):
@@ -285,7 +286,7 @@ def _run_remote(args):
         results += [r for name, text in files for r in _security_results(name, text, repo)]
     skipped = [name for name, text in files if _unparseable(text)]
     if skipped:
-        print(f"Not analysed (not valid workflow YAML): {', '.join(skipped)}", file=sys.stderr)
+        print(f"Not analysed (not valid workflow YAML, or no `jobs:` section): {', '.join(skipped)}", file=sys.stderr)
     savings = _savings(args, repo, files, results, prices) if args.savings else None
     if args.json:
         print(json.dumps({"findings": results, "savings": savings} if args.savings else results, indent=2))
@@ -369,7 +370,7 @@ def _run_local(args):
         results = platform.results(path, text, None if platform.experimental else args.target_repo)
         if results is None:
             input_errors = True
-            print(f"{path}: {platform.not_analysed()}", file=sys.stderr)
+            print(f"{path}: {platform.not_analysed(text)}", file=sys.stderr)
             continue
         if args.security and not platform.experimental:
             results += _security_results(path, text, args.target_repo)

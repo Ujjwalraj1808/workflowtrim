@@ -64,7 +64,7 @@ class Platform:
         root, ext = os.path.splitext(path)
         return f"{root}.repaired{ext}" if ext else f"{path}.repaired"
 
-    def not_analysed(self):
+    def not_analysed(self, text=None):
         return f"not analysed: this does not look like a {self.name} file"
 
 
