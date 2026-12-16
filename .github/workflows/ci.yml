@@ -59,6 +59,43 @@ jobs:
           pkg/bin/workflowtrim --version
           pkg/bin/workflowtrim --dir "$GITHUB_WORKSPACE/.github/workflows" --fail-on finding
 
+  # The package on the other Python versions it supports (requires-python >= 3.10) and on Windows. Only the
+  # package's own dependencies are installed; the pinned study packages in requirements.txt need a newer Python,
+  # so the tests of the study scripts are left out here (the test job above runs them).
+  compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.12" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the package and pytest
+        run: python -m pip install . pytest==9.1.1
+
+      - name: Tests of the tool (without the study-script tests)
+        run: >-
+          python -m pytest -q
+          --ignore=tests/test_agreement.py
+          --ignore=tests/test_rq2.py
+          --ignore=tests/test_rq3_review.py
+          --ignore=tests/test_rq5.py
+          --ignore=tests/test_rq5_missing_file.py
+          --ignore=tests/test_stats.py
+          --ignore=tests/test_validation_analysis.py
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 10
