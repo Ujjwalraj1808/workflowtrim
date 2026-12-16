@@ -4,7 +4,14 @@
 
 v1.4 development by Ujjwal Raj.
 
-The detector, the repairs, the savings estimator and all study scripts are unchanged, so no published result changes.
+The detector, the savings estimator and all study scripts are unchanged. The repairs make the same changes; only
+where the added lines are placed differs in some files (first entry below). Published result files are not regenerated.
+
+- Repairs add only the lines they need in two more cases. In a file without a final newline, S8 puts
+  `retention-days` above the last key instead of after it (before, `path: |` became `path: |-` and its last line was
+  rewritten; found on `apache/unomi`, `unomi-ci-docs.yml`). A key added to a job, step or `with:` block now stays
+  above the blank line that ends the block, and an added top-level `concurrency:` block gets a blank line above it
+  as well as below it. Tests: `tests/test_repair_minimal.py`.
 
 - CLI: a local file that is not valid workflow YAML (syntax error, or a top level that is not a mapping) is now
   reported on stderr as "not analysed" and the command exits with 1. Before, it printed `0 finding(s)` and exited
