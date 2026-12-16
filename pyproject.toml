@@ -1,31 +1,55 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "workflowtrim"
-version = "1.3.0.dev0"
+dynamic = ["version"]
 description = "Detect and repair resource-waste smells in GitHub Actions workflows"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ujjwalraj1808" }]
+keywords = ["github-actions", "ci", "devops", "workflow", "linter", "sarif"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+]
+# ranges for people who install the package; requirements.txt keeps the exact versions the study was run with
 dependencies = [
-    "pyyaml==6.0.3",
-    "requests==2.34.2",
-    "ruamel.yaml==0.19.1",
-    "actionlint-py==1.7.12.25",
+    "pyyaml>=6.0.3,<7",
+    "requests>=2.34.2,<3",
+    "ruamel.yaml>=0.19.1,<0.20",
+    "actionlint-py>=1.7.12.25,<1.8",
 ]
 
 [project.optional-dependencies]
 ui = ["streamlit==1.68.0", "pillow==13.0.0", "pandas==3.0.6"]
 study = ["pandas==3.0.6", "openpyxl==3.1.5", "numpy==2.5.4", "scipy==1.18.1", "pypdf==7.3.0", "matplotlib>=3.8"]
-dev = ["pytest==9.1.1", "ruff", "bandit", "pip-audit"]
+dev = ["pytest==9.1.1", "pytest-cov", "ruff", "bandit", "pip-audit"]
+
+[project.urls]
+Homepage = "https://github.com/Ujjwalraj1808/workflowtrim"
+Changelog = "https://github.com/Ujjwalraj1808/workflowtrim/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Ujjwalraj1808/workflowtrim/issues"
 
 [project.scripts]
 workflowtrim = "workflowtrim.__main__:main"
 
 [tool.setuptools]
-packages = ["workflowtrim"]
+packages = ["workflowtrim", "workflowtrim.platforms"]
+
+[tool.setuptools.dynamic]
+version = { attr = "workflowtrim.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

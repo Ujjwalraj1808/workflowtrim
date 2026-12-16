@@ -1,9 +1,12 @@
 """Download all workflow YAML files of a GitHub repository using the REST API."""
+import logging
 import os
 import re
 import time
 
 import requests
+
+log = logging.getLogger("workflowtrim")
 
 API = "https://api.github.com"
 REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -23,29 +26,33 @@ def _headers():
 
 
 def _get_with_backoff(url, headers):
-    """GET with retries, up to 5 attempts:
+    """GET with retries, up to 5 attempts (retry messages are logged as warnings on stderr, v1.4; before they were
+    printed on stdout and mixed into --json output):
     429 or 403 "secondary rate limit": wait Retry-After (else 60s);
     network error (timeout, dropped connection, response cut off) or 5xx server error: wait 30s."""
     for attempt in range(5):
         last = attempt == 4
         try:
             r = requests.get(url, headers=headers, timeout=30)
+            if log.isEnabledFor(logging.DEBUG):        # the URL and status only, never the headers sent (token)
+                remaining = (getattr(r, "headers", None) or {}).get("x-ratelimit-remaining", "?")
+                log.debug("GET %s -> %s (rate limit remaining: %s)", url, getattr(r, "status_code", "?"), remaining)
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout,
                 requests.exceptions.ChunkedEncodingError):
             if last:
                 raise
-            print("      network error, retrying in 30s")
+            log.warning("network error, retrying in 30s")
             time.sleep(30)
             continue
         if r.status_code == 429 or (r.status_code == 403 and "secondary rate limit" in r.text.lower()):
             if last:
                 return r
             wait = int(r.headers.get("Retry-After", 60))
-            print(f"      rate limited, waiting {wait}s")
+            log.warning("rate limited, waiting %ss", wait)
             time.sleep(wait)
             continue
         if r.status_code >= 500 and not last:
-            print(f"      GitHub server error {r.status_code}, retrying in 30s")
+            log.warning("GitHub server error %s, retrying in 30s", r.status_code)
             time.sleep(30)
             continue
         return r

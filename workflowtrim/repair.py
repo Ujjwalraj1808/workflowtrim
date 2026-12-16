@@ -35,6 +35,9 @@ from ruamel.yaml.util import load_yaml_guess_indent
 
 from workflowtrim.fetch import valid_repo
 from workflowtrim.rules import SETUP_ACTIONS, cancels, detect, explicit_no_cancel
+from workflowtrim.wfmodel import GRADLE_CACHE_ACTIONS, run_commands  # noqa: F401  (rq3_repair.py imports both from here)
+from workflowtrim.wfmodel import jobs as _jobs
+from workflowtrim.wfmodel import steps as _steps
 
 RETENTION_DAYS = 7
 CANCEL_PR_ONLY = "${{ github.event_name == 'pull_request' }}"
@@ -42,15 +45,6 @@ CANCEL_PR_ONLY = "${{ github.event_name == 'pull_request' }}"
 # neither serialized nor replaced while pending (GitHub cancels a pending run in the same group).
 CONCURRENCY_GROUP = "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
 PIP_REQUIREMENTS = re.compile(r"pip3? install[^\n]*?(?:-r|--requirement)[ =]+([^\s;&|]+)")
-
-
-def run_commands(steps):
-    """The shell commands of a job's `run` steps, without comment lines."""
-    lines = "\n".join(str(s.get("run", "")) for s in steps).splitlines()
-    return "\n".join(l for l in lines if not l.lstrip().startswith("#"))
-
-
-GRADLE_CACHE_ACTIONS = ("gradle/gradle-build-action", "gradle/actions/setup-gradle")
 
 
 def _norm_dir(d):
@@ -110,17 +104,6 @@ def _yaml(text):
     return y
 
 
-def _jobs(wf):
-    jobs = wf.get("jobs")
-    if not isinstance(jobs, dict):
-        return {}
-    return {n: j for n, j in jobs.items() if isinstance(j, dict) and "uses" not in j}
-
-
-def _steps(job):
-    return [s for s in (job.get("steps") or []) if isinstance(s, dict)]
-
-
 def _events(on):
     """Names of the trigger events of an `on:` value in any form (str, list, mapping); malformed shapes give []."""
     if isinstance(on, dict):
@@ -157,11 +140,13 @@ def _flow_list(items):
 
 
 def s1(wf, timeout):
-    """timeout: minutes from the file's run history (savings.timeouts_from_runs)."""
+    """timeout: minutes for every job (one value, e.g. --timeout), or {job key: minutes} from the run history of
+    each job (savings.job_timeouts); with a mapping, a job without an entry is left unchanged."""
     out = []
     for name, job in _jobs(wf).items():
-        if "timeout-minutes" not in job:
-            _insert_after(job, "runs-on", "timeout-minutes", timeout)
+        minutes = timeout.get(name) if isinstance(timeout, dict) else timeout
+        if minutes and "timeout-minutes" not in job:
+            _insert_after(job, "runs-on", "timeout-minutes", minutes)
             out.append(("S1", name))
     return out
 
@@ -394,7 +379,18 @@ def _approval_gated(wf, name):
     return False
 
 
-def s8(wf, repo, branch):
+def _ends_document(node, target):
+    """True when `target` is the last thing in the document: it is reached by always taking the last child."""
+    while node and isinstance(node, (dict, list)):
+        if node is target:
+            return True
+        node = list(node.values())[-1] if isinstance(node, dict) else node[-1]
+    return False
+
+
+def s8(wf, repo, branch, open_end=False):
+    """open_end: the file has no final newline. A key appended after its last line would need that line to be
+    terminated, which edits it (and turns a `path: |` block there into `|-`), so the key goes above the last key."""
     out = []
     for name, job in _jobs(wf).items():
         if _approval_gated(wf, name):
@@ -410,7 +406,10 @@ def s8(wf, repo, branch):
             if not isinstance(with_, dict):
                 with_ = CommentedMap()
                 s["with"] = with_
-            with_["retention-days"] = RETENTION_DAYS
+            if open_end and with_ and _ends_document(wf, with_):
+                with_.insert(len(with_) - 1, "retention-days", RETENTION_DAYS)
+            else:
+                with_["retention-days"] = RETENTION_DAYS
             out.append(("S8", name))
     return out
 
@@ -424,7 +423,8 @@ COMMENT_ABOUT_CANCEL = re.compile(r"#.*\b(concurrency|cancel-in-progress|cancell
 
 def repair(text, repo=None, default_branch=None, timeout=None, smells=None):
     """Apply all repairs, or only those in `smells` (e.g. {"S3"}). Returns (fixed_text, applied).
-    S1 needs timeout (minutes, from run history), S5 needs repo, S6 needs default_branch.
+    S1 needs timeout (minutes for all jobs, or {job key: minutes} from each job's run history),
+    S5 needs repo, S6 needs default_branch.
     Files that are not valid YAML are returned unchanged (the detector skips them too).
 
     Safety net (v0.10): the repaired file must keep the same jobs, steps, actions and commands. If the
@@ -470,12 +470,13 @@ def _repair_once(text, repo=None, default_branch=None, timeout=None, smells=None
             continue
         if fix is s2 and COMMENT_ABOUT_CANCEL.search(text):
             continue
-        applied.extend(fix(wf, repo, default_branch))
+        options = {"open_end": not text.endswith("\n")} if fix is s8 else {}
+        applied.extend(fix(wf, repo, default_branch, **options))
     if not applied:
         return text, []
     buf = io.StringIO()
     y.dump(wf, buf)
-    return _minimize(text, buf.getvalue()), applied
+    return _place_blank_lines(text, _minimize(text, buf.getvalue())), applied
 
 
 def _indent(line):
@@ -493,11 +494,15 @@ def _load(text):
         return False, None
 
 
-def _merge(old, new):
+def _merge(old, new, keep_headers=False):
     """Lines of a changed block: lines whose content is unchanged keep their original text; added lines
-    are shifted by the indentation difference of the closest kept line above them."""
+    are shifted by the indentation difference of the closest kept line above them.
+    keep_headers: a `|` / `>` header also counts as unchanged when only a `-` was added to it (ruamel does that
+    when the original file ends inside the block without a newline)."""
     out, shift = [], 0
-    key = lambda l: "".join(l.split())           # lines equal up to whitespace keep their original text
+    def key(l):                                  # lines equal up to whitespace keep their original text
+        k = "".join(l.split())
+        return re.sub(r"([|>]\d?)-$", r"\1", k) if keep_headers else k
     sm = difflib.SequenceMatcher(None, [key(l) for l in old], [key(l) for l in new], autojunk=False)
     for op, i1, i2, j1, j2 in sm.get_opcodes():
         if op == "equal":
@@ -521,7 +526,8 @@ def _minimize(original, fixed):
         return fixed
     a, b = original.splitlines(), fixed.splitlines()
     end = "\n" if original.endswith("\n") else ""
-    whole = "\n".join(_merge(a, b)) + end        # whole file at once: keeps a re-indented list consistent
+    # whole file at once: keeps a re-indented list consistent
+    wholes = ["\n".join(_merge(a, b, keep)) + end for keep in (True, False)]
     chosen = []                                   # (old block, new block) per changed hunk
     pieces = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
@@ -535,7 +541,7 @@ def _minimize(original, fixed):
         return "\n".join(lines) + end
 
     for k, old, new in chosen:
-        for candidate in (old, _merge(old, new)):
+        for candidate in (old, _merge(old, new, True), _merge(old, new)):
             if candidate == current[k]:
                 continue
             keep = current[k]
@@ -543,8 +549,41 @@ def _minimize(original, fixed):
             if _load(render()) == (True, target):
                 break
             current[k] = keep
-    candidates = [render()] + ([whole] if _load(whole) == (True, target) else [])
+    candidates = [render()] + [w for w in wholes if _load(w) == (True, target)]
     return min(candidates, key=lambda t: _changed_lines(original, t))
+
+
+def _place_blank_lines(original, fixed):
+    """ruamel keeps the blank lines (and the comments after them) that follow a value attached to that value, so
+    an added block can land on the wrong side of a blank line:
+      - a key added to a job, step or `with:` mapping ends up after the separator, apart from its siblings:
+        it is moved above the blank line;
+      - a top-level block (`concurrency:`) ends up glued to the section above it, with the blank line only below:
+        a blank line is added above it, as the file separates its sections that way.
+    The result is used only when it loads to the same data."""
+    a, lines = original.splitlines(), fixed.splitlines()
+    column = lambda l: len(l) - len(l.lstrip(" -"))      # where the keys of a line start (`- uses:` included)
+    opcodes = difflib.SequenceMatcher(None, a, lines, autojunk=False).get_opcodes()
+    for j1, j2 in [(j1, j2) for op, _, _, j1, j2 in reversed(opcodes) if op == "insert"]:
+        block = lines[j1:j2]
+        if not block[0].strip():
+            continue
+        indent = _indent(block[0])
+        if not indent:
+            if j1 and lines[j1 - 1].strip() and j2 < len(lines) and not lines[j2].strip():
+                lines.insert(j1, "")
+            continue
+        gap = j1
+        while gap and (not lines[gap - 1].strip() or lines[gap - 1].lstrip().startswith("#")):
+            gap -= 1
+        blank = next((i for i in range(gap, j1) if not lines[i].strip()), None)
+        after = next((l for l in lines[j2:] if l.strip() and not l.lstrip().startswith("#")), "")
+        # only a key that follows a sibling: under its parent (`push:`, blank, new first key) it stays
+        if blank is not None and gap and column(lines[gap - 1]) >= indent and _indent(after) <= indent:
+            lines[blank:j2] = block + lines[blank:j1]
+    result = "\n".join(lines) + ("\n" if fixed.endswith("\n") else "")
+    ok, data = _load(fixed)
+    return result if ok and _load(result) == (True, data) else fixed
 
 
 def _changed_lines(original, fixed):
@@ -565,16 +604,39 @@ def _skeleton(text):
             for job, cfg in ((wf.get("jobs") or {}).items()) if isinstance(cfg, dict)]
 
 
+ACTIONLINT_TIMEOUT = 60   # seconds for one file; real workflow files take well under a second
+
+
+class ActionlintError(RuntimeError):
+    """actionlint could not check a file (not installed, timed out, crashed, or unreadable output). The safety
+    check is then unknown, so the repair must not be offered; it is never counted as "no new error"."""
+
+
 @functools.lru_cache(maxsize=4096)
 def actionlint_errors(text):
     """Set of (kind, message) that actionlint reports for a workflow text.
-    Line numbers are left out because a repair shifts lines."""
+    Line numbers are left out because a repair shifts lines.
+    actionlint exits with 0 (no error) or 1 (errors found, listed on stdout); any other exit code, a timeout or
+    output that is not its JSON list raises ActionlintError instead of being read as "no errors"."""
     exe = shutil.which("actionlint") or shutil.which("actionlint", path=os.path.dirname(sys.executable))
     if exe is None:
-        raise RuntimeError("actionlint not found on PATH: pip install -r requirements.txt")
-    out = subprocess.run([exe, "-format", "{{json .}}", "-"], input=text, capture_output=True,  # nosec B603
-                         text=True, encoding="utf-8").stdout
-    return {(e["kind"], e["message"]) for e in json.loads(out or "[]")}
+        raise ActionlintError("actionlint not found on PATH: pip install -r requirements.txt")
+    try:
+        proc = subprocess.run([exe, "-format", "{{json .}}", "-"], input=text, capture_output=True,  # nosec B603
+                              text=True, encoding="utf-8", timeout=ACTIONLINT_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise ActionlintError(f"actionlint did not finish within {ACTIONLINT_TIMEOUT} s") from e
+    except OSError as e:
+        raise ActionlintError(f"actionlint could not be started: {e}") from e
+    if proc.returncode not in (0, 1):
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        raise ActionlintError(f"actionlint failed (exit code {proc.returncode})"
+                              + (f": {detail[0]}" if detail else ""))
+    try:
+        errors = json.loads(proc.stdout or "[]")
+        return {(e["kind"], e["message"]) for e in errors}
+    except (ValueError, TypeError, KeyError) as e:
+        raise ActionlintError("actionlint output could not be read") from e
 
 
 def check(original, fixed, applied):

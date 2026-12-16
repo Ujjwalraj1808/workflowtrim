@@ -1,5 +1,9 @@
 # WorkflowTrim
 
+**Finds and fixes wasted CI compute.** Checked repairs for GitHub Actions (GitLab CI and Jenkins are experimental), security rules, SARIF output for code scanning, and draft pull requests with the fixes.
+
+[Live demo (no install)](https://workflowtrim.streamlit.app) · [Documentation](https://ujjwalraj1808.github.io/workflowtrim/) · [Zenodo DOI](https://doi.org/10.5281/zenodo.23417009)
+
 A tool that detects resource-waste smells in GitHub Actions workflows, repairs six of them with minimal checked edits, and estimates the CI minutes saved from a repository's own run history.
 
 WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repository and checks them against a catalogue of eight resource-waste smells: configuration patterns that are valid and functional but cause compute minutes to be consumed without contributing to the workflow's purpose.
@@ -21,7 +25,46 @@ WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repositor
 
 ## Installation
 
-Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
+To use only the command line tool, install it from GitHub (not on PyPI yet):
+
+```
+pip install "git+https://github.com/Ujjwalraj1808/workflowtrim.git"
+workflowtrim --version
+```
+
+Or run it in Docker, from a clone of this repository:
+
+```
+docker build -t workflowtrim .
+docker run --rm -v "${PWD}:/work" workflowtrim --dir .github/workflows
+```
+
+The folder mounted on `/work` is the one that is read; `--write` and `--sarif` write there. The container runs as an ordinary user (uid 10001), so on Linux add `--user "$(id -u):$(id -g)"` when it has to write files.
+
+In another repository, as a GitHub Action (the step fails on findings that are not advisory):
+
+```yaml
+      - uses: actions/checkout@v7
+      - uses: Ujjwalraj1808/workflowtrim@<commit-sha>
+        with:
+          path: .github/workflows   # default
+          fail-on: finding          # default; "any" or "" (never fail)
+          sarif: ""                 # a file name, to upload with github/codeql-action/upload-sarif
+```
+
+As a [pre-commit](https://pre-commit.com) hook, which checks changed workflow files before each commit (`.pre-commit-config.yaml`):
+
+```yaml
+repos:
+  - repo: https://github.com/Ujjwalraj1808/workflowtrim
+    rev: <commit-sha>
+    hooks:
+      - id: workflowtrim
+```
+
+No release tag contains the action or the hook yet, so give a commit.
+
+For the web UI, the tests and the study scripts, use a clone. Requires Python 3.10+ (developed and verified on Python 3.12.10, Windows). From the project root:
 
 ```
 python -m venv .venv
@@ -61,9 +104,23 @@ python -m workflowtrim --file ci.yml                                   # finding
 python -m workflowtrim --file ci.yml --repair --target-repo owner/name --branch main --timeout 15
 python -m workflowtrim --file ci.yml --write --target-repo owner/name --branch main --timeout 15   # saves ci.repaired.yml next to ci.yml
 python -m workflowtrim --file ci.yml --json
+python -m workflowtrim --dir .github/workflows                          # every *.yml / *.yaml in the folder
+python -m workflowtrim --dir .github/workflows --fail-on finding        # exit 3 on findings: fails a CI job
+python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif   # also write SARIF 2.1.0
+python -m workflowtrim --dir .github/workflows -v                       # progress on stderr; -vv adds API calls and timings
 ```
 
-`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved). Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
+`--target-repo` enables the S5 repair, `--branch` the S6 repair and `--timeout` (minutes, from your own run history) the S1 repair; without them those three repairs are not made. `--fail-on finding` (findings that are not advisory) or `--fail-on any` (advisory ones too) makes findings fail the command; without it they do not change the exit code. Exit codes: 0 success, 1 usage or input error, 2 a repair failed one of its safety checks (it is then not saved), 3 findings with `--fail-on`. When the reader of the output stops early (`| head`, `| more`), the command ends quietly with exit 1.
+
+`--sarif FILE` also writes the findings as SARIF 2.1.0, the format of GitHub code scanning: each finding then appears in the repository's Security tab and on the pull-request diff, at the line of the job or trigger. Run the command from the repository root so the paths match. A job that uploads it (`security-events: write` is needed for the upload):
+
+```yaml
+      - run: python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: workflowtrim.sarif
+          category: workflowtrim
+``` Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
 
 Example output (illustrative; the findings of a live repository change as its workflows change):
 
@@ -74,6 +131,65 @@ S1  tests.yaml                   tests                no timeout-minutes (defaul
 S3  tests.yaml                   tests                actions/setup-python without cache input
 S4  pre-commit.yaml              on.push              no paths / paths-ignore filter
 ```
+
+## Pull request with the repairs
+
+WorkflowTrim can open the repairs as a pull request in a repository you can push to:
+
+```
+python -m workflowtrim owner/repo --pr                       # preview: the diff, title and text; nothing is written
+python -m workflowtrim owner/repo --create-pr                # opens it as a draft pull request
+python -m workflowtrim owner/repo --savings --create-pr      # S1 too, with timeouts from each job's run history
+```
+
+The files are read at the current commit of the default branch; only files whose repair passes every safety check are included, as one commit on a new branch `workflowtrim/fix-<date>-<time>`. The pull request is a draft (`--no-draft` for a normal one). WorkflowTrim never writes to the default branch and never merges; it opens no second pull request while one of its branches has an open one, and deletes its branch again if the pull request cannot be opened.
+
+The token in `GITHUB_TOKEN` must be allowed to change workflow files: a fine-grained token with Contents, Pull requests and Workflows set to Read and write for that repository, or a classic token with the `repo` and `workflow` scopes. The `GITHUB_TOKEN` of a GitHub Actions run cannot change workflow files, so this runs from your own machine.
+
+## GitLab CI and Jenkins (experimental)
+
+```
+python -m workflowtrim --gitlab .gitlab-ci.yml
+python -m workflowtrim --jenkins Jenkinsfile
+```
+
+The same kinds of waste, translated to each system. These checks have **not been evaluated on a labelled data set** and are not part of the WorkflowTrim study, which covers GitHub Actions only. `--json`, `--sarif`, `--fail-on` and `--history` work with them.
+
+| Smell | GitLab CI | Jenkins |
+|---|---|---|
+| S1 | job has no `timeout` | no `timeout` in the Jenkinsfile |
+| S2 | no job is `interruptible: true` | superseded builds are not aborted |
+| S3 | installs dependencies without `cache` | not checked |
+| S4 | no `rules: changes` (advisory) | not checked |
+| S6 | branch and merge-request pipelines for one commit | not checked |
+| S7 | `GIT_DEPTH: 0` | `shallow: false` |
+| S8 | artifacts without `expire_in` | artifacts archived without `buildDiscarder` |
+
+### Repair
+
+```
+python -m workflowtrim --gitlab .gitlab-ci.yml --repair --timeout 30
+python -m workflowtrim --jenkins Jenkinsfile --write --timeout 30
+```
+
+`--repair` previews the diff; `--write` saves `.gitlab-ci.repaired.yml` / `Jenkinsfile.repaired` and leaves the original unchanged. Lines are only inserted, so comments and formatting stay. Take `--timeout` (or, for GitLab, `--job-timeout JOB=MINUTES`) from your own run history.
+
+| Fix | GitLab CI | Jenkins (declarative only) |
+|---|---|---|
+| S1 | `timeout:` per job | `timeout(...)` option |
+| S2 | `interruptible: true`, never on deployment-like jobs | `disableConcurrentBuilds(abortPrevious: true)`, not if the file deploys or waits for input |
+| S3 | `cache:` for npm, pip and Gradle jobs | none |
+| S8 | `expire_in: 1 week` | `buildDiscarder` that trims old artifacts only |
+
+S4, S6 and S7 are left to you, with the reason printed, because a fix could stop jobs from running or break a build. There is no offline linter for either system, so validate a repaired file with GitLab's CI Lint or the Jenkins declarative linter before using it.
+
+In the web app (`streamlit run app.py`), choose **GitLab CI** or **Jenkins**, then paste or upload the file to see the findings, the diff and a download of the repaired file.
+
+Files pulled in with GitLab `include:` cannot be seen, so findings that they could settle are advisory. Jenkins files are read as text (comments and strings ignored), so shared libraries are not followed.
+
+## Security rules
+
+`--security` (or the checkbox in the web app) also reports unpinned actions (SEC1), unsafe `pull_request_target` (SEC2), broad token permissions (SEC3) and untrusted text expanded inside scripts (SEC4) in GitHub Actions workflows. Report only; not part of the study. Details: [docs/security.md](https://github.com/Ujjwalraj1808/workflowtrim/blob/dev/v1.4-fixes/docs/security.md).
 
 ## Web UI
 
@@ -93,6 +209,34 @@ Enter a repository, click **Analyze**: summary metrics, a smell distribution cha
 - Only workflow files in which the smell was detected are counted.
 - **Cost:** minutes × GitHub-hosted runner rate by OS, taken from the job labels (Linux $0.006, Windows $0.010, macOS $0.062 per minute; GitHub list price for standard hosted runners since 1 Jan 2026).
 - S3, S4 and S5 are not estimated: they need data the run history does not provide (per-run changed files, fork runs, install-step timings).
+
+**From the command line** (set `GITHUB_TOKEN`; one API call per run):
+
+```
+python -m workflowtrim owner/repo --savings                                  # last 90 days, up to 300 runs
+python -m workflowtrim owner/repo --savings --days 30 --max-runs 100 --json
+python -m workflowtrim owner/repo --savings --prices prices.json
+```
+
+The estimate is also listed **per job** (in the CLI and the web UI). Only jobs that have the smell are counted: a job that already sets `timeout-minutes` adds no S1 minutes.
+
+**Prices.** A JSON file of runner label: USD per minute replaces or extends the list prices, for example for larger or self-hosted runners:
+
+```json
+{"linux": 0.006, "ubuntu-latest-8-cores": 0.022, "self-hosted": 0}
+```
+
+`linux`, `windows` and `macos` replace the price of that OS; any other key is matched against the job's runner labels, and `self-hosted` wins over other labels. Without a file every job is priced by its OS.
+
+**History.** `--history FILE` stores the counts of each scan (and the savings estimate) in a local SQLite file and says what changed since the previous scan of the same repository or folder; `--show-history` lists the stored scans:
+
+```
+python -m workflowtrim --dir .github/workflows --history workflowtrim.db
+python -m workflowtrim --dir .github/workflows --history workflowtrim.db --show-history
+python -m workflowtrim owner/repo --savings --history workflowtrim.db
+```
+
+Only counts are stored, no workflow text and no token.
 
 Jobs are fetched with 8 parallel requests. In the web UI, results are cached on disk per repository per day, so analysing the same repository again on the same day is instant, also after a Streamlit restart (clear with **⋮ → Clear cache**).
 
@@ -116,7 +260,7 @@ python rq2_sample.py     # once: draws the fixed sample (seed 2026) and writes r
 python rq2_score.py      # after labelling: kappa + agreement, disagreements, then precision / recall / F1
 ```
 
-The sample has 100 random workflow files (sheet `recall`, every smell labelled Y/N without seeing the detector output) and 50 detector findings per smell (sheet `precision`, labelled TP/FP). Sampled files are saved in `rq2/files/` so labels refer to a fixed snapshot. Two annotators label independently following [ANNOTATION.md](ANNOTATION.md); disagreements are resolved in `rq2/resolved.csv`.
+The sample has 100 random workflow files (sheet `recall`, every smell labelled Y/N without seeing the detector output) and 50 detector findings per smell (sheet `precision`, labelled TP/FP). Sampled files are saved in `rq2/files/` so labels refer to a fixed snapshot. Two annotators label independently following [ANNOTATION.md](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/ANNOTATION.md); disagreements are resolved in `rq2/resolved.csv`.
 
 ## RQ3: repair correctness
 
@@ -128,7 +272,7 @@ python rq3_repair.py --minutes 9     # same, stopping after 9 minutes; run again
 
 `rq3_snapshot.py` makes a sparse, shallow clone of each included repository and copies `.github/workflows/*.yml|yaml` to `rq3/files/`; `rq3/snapshot.csv` records the commit SHA and date of each snapshot. `rq3_repair.py` repairs each smell in isolation and all smells together (S1 with a fixed 30-minute timeout, since no run history is used here; S4 and S7 are detect-only), and checks that the result parses, the repaired smell is gone, jobs and steps are unchanged, actionlint reports no new error, a second repair changes nothing and no new smell appears. Progress is saved in `rq3/progress.jsonl`, so the run can be stopped and continued.
 
-Outputs: `rq3/findings.csv` (every finding: repaired, skipped with reason, or detect-only), `rq3/repairs.csv` (checks and diff size per file and scope) and `rq3/review.xlsx` (a fixed random sample of 20 diffs per repairable smell for manual review, see [rq3/REVIEW.md](rq3/REVIEW.md); `rq3/pilot_sample.csv` lists the discarded pilot sample, which is excluded).
+Outputs: `rq3/findings.csv` (every finding: repaired, skipped with reason, or detect-only), `rq3/repairs.csv` (checks and diff size per file and scope) and `rq3/review.xlsx` (a fixed random sample of 20 diffs per repairable smell for manual review, see [rq3/REVIEW.md](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/rq3/REVIEW.md); `rq3/pilot_sample.csv` lists the discarded pilot sample, which is excluded).
 
 Manual review: two reviewers labelled the 120 diffs independently (`rq3/review_A.xlsx`, `rq3/review_B.xlsx`) and resolved the 21 disagreements together (`rq3/disagreements.xlsx`). `python rq3_review_score.py` prints agreement, Cohen's kappa and the final verdict per smell and writes `rq3/review_resolved.csv`: 100 of 120 repairs correct (83.3%, 95% Wilson CI 75.7–88.9%), 11 incorrect, 9 unsure; raw agreement 82.5%, kappa 0.33.
 
@@ -165,8 +309,11 @@ python jss_extra.py              # RQ1 co-occurrence; RQ4 per-repository shares 
 
 ## Running the tests
 
+`tests/test_recorded_api.py` runs the tool against answers recorded from the real GitHub API (no network, no token). To record them again: `python tests/record_github_fixtures.py owner/name tests/fixtures/github/<name>.json`, then update the expected values in the test.
+
 ```
 python -m pytest -q
+python -m pytest -q --cov=workflowtrim --cov=app --cov-report=term-missing --cov-fail-under=90   # as in CI (needs pytest-cov)
 ```
 
 The suite lives in `tests/` (`pyproject.toml` sets `testpaths`, `pythonpath` and disables the pytest cache). Test counts are the number of pytest test cases collected and passed (parametrised tests count once per case). Tagged releases: 65 (v1.0), 73 (v1.1), 82 (v1.2); development branch: 124 (4 Dec 2026), 152 (6 Dec 2026); v1.3 final: 187; repair v0.12: 207. All pass on Python 3.12.10; `actionlint` must be installed (`requirements.txt`). Run all study scripts from the project root; they open `repos.csv`, `rq2/`, `rq3/` and `rq4/` by relative path. `rq3_repair.py` and the other study scripts overwrite the historical result files, so reproduce them only in a scratch copy: copy `workflowtrim`, `experiments_v05`, `rq2`, `rq3`, `rq4`, `stats.py`, `summarize.py`, `rq2_score.py`, `rq3_repair.py`, `rq4_savings.py`, `findings.csv`, `repos.csv`, `review.csv` and `requirements.txt`, set `PYTHONPATH` to the scratch folder and compare the outputs with `Get-FileHash` (see `docs/verification_logs/rq_reproduction_2026-12-07.md`).
@@ -253,15 +400,20 @@ Fixes found in an independent audit (`workflowtrim/repair.py`, tests in `tests/t
 
 **Baseline check** (`experiments_v05/run_khatami_original.py`, results in `experiments_v05/results/baseline_original_v12/`): the original check functions of the Khatami et al. detector (gha-ci-detector 0.0.3) give the same output as the transcription in `rq2_baseline.py` on all 400 file-smell pairs of the 100 recall files.
 
+## Contributing and security
+
+Reports of wrong findings or repairs are the most useful help: see [CONTRIBUTING.md](CONTRIBUTING.md) and the issue
+forms. Report security problems privately as described in [SECURITY.md](SECURITY.md).
+
 ## Citation
 
 Archived releases on Zenodo: v1.0 [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010) (16 Oct 2026), v1.1 [10.5281/zenodo.23422658](https://doi.org/10.5281/zenodo.23422658) (16 Oct 2026) and v1.2 [10.5281/zenodo.23517075](https://doi.org/10.5281/zenodo.23517075) (21 Oct 2026, latest; verified in the DataCite and GitHub release records on 1 Dec 2026). The audited working copy is not a release.
 
-Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](CITATION.cff).
+Version v1.0 (the version used for the results in the paper) is archived on Zenodo: [10.5281/zenodo.23417010](https://doi.org/10.5281/zenodo.23417010). To cite all versions, use [10.5281/zenodo.23417009](https://doi.org/10.5281/zenodo.23417009), which always resolves to the latest one. See [CITATION.cff](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/CITATION.cff).
 
 ## License
 
-The code is released under the [MIT License](LICENSE). The workflow files in `rq2/files/` and `rq3/files/` and the run histories in `rq4/raw/` were collected from public GitHub repositories and remain under the licenses of those repositories; they are included only so that the study can be reproduced.
+The code is released under the [MIT License](https://github.com/Ujjwalraj1808/workflowtrim/blob/main/LICENSE). The workflow files in `rq2/files/` and `rq3/files/` and the run histories in `rq4/raw/` were collected from public GitHub repositories and remain under the licenses of those repositories; they are included only so that the study can be reproduced.
 
 One snapshot, `rq3/files/DefinitelyTyped__DefinitelyTyped__CI.yml`, contains a GitHub token string. It is the DefinitelyTyped project's own intentionally public token (the file's comment says so, and it has no permissions on any repository); it is kept because the snapshot is part of the study data and is not a secret of this project.
 
@@ -269,3 +421,5 @@ One snapshot, `rq3/files/DefinitelyTyped__DefinitelyTyped__CI.yml`, contains a G
 
 Ujjwal Raj, Vaibhav Mishra, Rishav Raj, Arvind Kumar  
 School of Computer Applications and Technology, Galgotias University
+
+Project idea and lead: Ujjwal Raj. The v1.4 development (packaging, GitHub Action, pull request creation, GitLab CI and Jenkins support, security rules, web app pages, documentation and demo) is by Ujjwal Raj.
