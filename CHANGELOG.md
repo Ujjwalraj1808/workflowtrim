@@ -13,7 +13,9 @@ where the added lines are placed differs in some files (first entry below). Publ
   (`rules.detect`) is unchanged. Tests: `tests/test_cli_invalid_yaml.py`.
 - CI: a `compat` job installs the package with its own dependencies only and runs the tool's tests on Python 3.10,
   3.11 and 3.13 (Ubuntu) and 3.12 (Windows); the main job stays on Python 3.12 with the pinned study packages.
-  `pyproject.toml` lists the supported Python versions.
+  `pyproject.toml` lists the supported Python versions. On Python 3.10 and 3.11 a minutes total that lies exactly
+  on a rounding tie (for example 87 s = 1.45 min) can be shown 0.1 higher, because Python 3.12 changed how `sum()`
+  adds floats; the study results were computed on Python 3.12 / 3.13 and `savings.py` is unchanged.
 - `CONTRIBUTING.md`, `SECURITY.md` and issue forms (wrong finding or repair, bug, feature request).
 
 - Repairs add only the lines they need in two more cases. In a file without a final newline, S8 puts
