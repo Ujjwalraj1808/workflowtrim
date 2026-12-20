@@ -1,0 +1,41 @@
+name: WorkflowTrim
+description: Find resource-waste smells (missing timeouts, caches, concurrency, ...) in GitHub Actions workflows
+branding:
+  icon: scissors
+  color: green
+inputs:
+  path:
+    description: Folder with the workflow files to scan
+    default: .github/workflows
+  fail-on:
+    description: "finding: fail on findings that are not advisory; any: fail on advisory ones too; empty: never fail"
+    default: finding
+  sarif:
+    description: Also write the findings as SARIF 2.1.0 to this file (for github/codeql-action/upload-sarif)
+    default: ""
+runs:
+  using: composite
+  steps:
+    # its own virtual environment, so the Python packages of the calling job are not changed
+    - name: Install WorkflowTrim
+      shell: bash
+      run: |
+        python="$(command -v python3 || command -v python)"
+        "$python" -m venv "$RUNNER_TEMP/workflowtrim"
+        bin="$RUNNER_TEMP/workflowtrim/bin"
+        [ -d "$bin" ] || bin="$RUNNER_TEMP/workflowtrim/Scripts"
+        "$bin/python" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+        echo "WORKFLOWTRIM=$bin/workflowtrim" >> "$GITHUB_ENV"
+
+    # inputs are passed as environment variables, never pasted into the script (no script injection)
+    - name: Scan
+      shell: bash
+      env:
+        SCAN_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ inputs.sarif }}
+      run: |
+        args=(--dir "$SCAN_PATH")
+        if [ -n "$FAIL_ON" ]; then args+=(--fail-on "$FAIL_ON"); fi
+        if [ -n "$SARIF_FILE" ]; then args+=(--sarif "$SARIF_FILE"); fi
+        "$WORKFLOWTRIM" "${args[@]}"

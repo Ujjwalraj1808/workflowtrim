@@ -1,0 +1,9 @@
+# Only what the image needs is sent to Docker; data, study files and secrets stay out.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!workflowtrim/
+!workflowtrim/*.py
+!workflowtrim/platforms/
+!workflowtrim/platforms/*.py

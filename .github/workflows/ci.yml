@@ -1,0 +1,178 @@
+# CI of WorkflowTrim itself: tests, lint, security scan, dependency audit, and WorkflowTrim run on this file.
+# The workflow is written to have none of the eight resource-waste smells (the last test step checks that);
+# the code-scanning job uploads the findings as SARIF to the Security tab.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: python -m pip install -r requirements.txt pytest-cov ruff bandit pip-audit
+
+      - name: Tests (fails below 90% line coverage of the tool and the app)
+        run: python -m pytest -q --cov=workflowtrim --cov=app --cov-report=term-missing --cov-fail-under=90
+
+      - name: Lint (ruff)
+        run: python -m ruff check .
+
+      - name: Security scan (bandit)
+        run: python -m bandit -q -r workflowtrim app.py
+
+      - name: Dependency audit (pip-audit)
+        run: python -m pip_audit -r requirements.txt
+
+      - name: WorkflowTrim on its own workflows
+        run: python -m workflowtrim --dir .github/workflows --fail-on finding
+
+      - name: Package builds and installs (wheel in a clean environment)
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          python -m venv "$RUNNER_TEMP/pkg"
+          "$RUNNER_TEMP/pkg/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          pkg/bin/workflowtrim --version
+          pkg/bin/workflowtrim --dir "$GITHUB_WORKSPACE/.github/workflows" --fail-on finding
+
+  # The package on the other Python versions it supports (requires-python >= 3.10) and on Windows. Only the
+  # package's own dependencies are installed; the pinned study packages in requirements.txt need a newer Python,
+  # so the tests of the study scripts are left out here (the test job above runs them).
+  compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.10" }
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.12" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the package and pytest
+        run: python -m pip install . pytest==9.1.1
+
+      - name: Tests of the tool (without the study-script tests)
+        run: >-
+          python -m pytest -q
+          --ignore=tests/test_agreement.py
+          --ignore=tests/test_rq2.py
+          --ignore=tests/test_rq3_review.py
+          --ignore=tests/test_rq5.py
+          --ignore=tests/test_rq5_missing_file.py
+          --ignore=tests/test_stats.py
+          --ignore=tests/test_validation_analysis.py
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the image
+        run: docker build -t workflowtrim:ci .
+
+      - name: Scan and repair inside the container
+        run: |
+          docker run --rm workflowtrim:ci --version
+          docker run --rm -v "$PWD:/work:ro" workflowtrim:ci --dir .github/workflows --fail-on finding
+          # a sample with a missing timeout: the repair and its actionlint safety check must run in the image
+          mkdir "$RUNNER_TEMP/sample"
+          printf 'on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n' \
+            > "$RUNNER_TEMP/sample/s.yml"
+          docker run --rm -v "$RUNNER_TEMP/sample:/work:ro" workflowtrim:ci --file s.yml --repair --timeout 15 |
+            tee "$RUNNER_TEMP/sample.log"
+          grep -q "OK  no_new_actionlint_errors" "$RUNNER_TEMP/sample.log"
+
+  # the GitHub Action (action.yml) and the pre-commit hook of this repository, used the way others would use them
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Action on this repository (must pass)
+        uses: ./
+
+      - name: A workflow with a smell
+        run: |
+          mkdir -p sample
+          printf 'on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make test\n' > sample/s.yml
+
+      - name: Action on the sample (must fail)
+        id: smelly
+        continue-on-error: true
+        uses: ./
+        with:
+          path: sample
+
+      - name: Check that it failed
+        env:
+          OUTCOME: ${{ steps.smelly.outcome }}
+        run: test "$OUTCOME" = failure
+
+      - name: Pre-commit hook on this repository (must pass)
+        run: pipx run pre-commit try-repo . workflowtrim --all-files
+
+  # Findings of WorkflowTrim on this repository's workflows, shown in the Security tab (code scanning) and on
+  # pull-request diffs. Only this job may write security events. Pull requests from forks get a read-only token,
+  # so the job is skipped for them.
+  code-scanning:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: python -m pip install -r requirements.txt
+
+      - name: WorkflowTrim (SARIF)
+        run: python -m workflowtrim --dir .github/workflows --sarif workflowtrim.sarif
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: workflowtrim.sarif
+          category: workflowtrim

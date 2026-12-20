@@ -1,0 +1,346 @@
+{
+ "repo": "Ujjwalraj1808/Ujjwalraj1808",
+ "responses": {
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/contents/.github/workflows": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "39"
+   },
+   "json": [
+    {
+     "type": "file",
+     "name": "update-stats.yml",
+     "url": "https://api.github.com/repos/Ujjwalraj1808/Ujjwalraj1808/contents/.github/workflows/update-stats.yml?ref=main"
+    }
+   ]
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/contents/.github/workflows/update-stats.yml?ref=main": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "38"
+   },
+   "text": "name: Update profile stats\n\n# Regenerates assets/stats.svg and assets/activity.svg from the GitHub API.\n# Runs daily, on demand, and when the generator itself changes.\non:\n  schedule:\n    - cron: \"23 2 * * *\" # 02:23 UTC every day\n  workflow_dispatch:\n  push:\n    branches: [main]\n    paths: [scripts/generate_stats.py]\n\npermissions:\n  contents: write\n\nconcurrency:\n  group: update-stats\n  cancel-in-progress: false\n\njobs:\n  update:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      # Actions are pinned to full commit SHAs (tag in the comment).\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0\n        with:\n          python-version: \"3.12\"\n      - name: Generate SVGs\n        env:\n          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n        run: python scripts/generate_stats.py\n      - name: Commit if changed\n        run: |\n          if git diff --quiet -- assets; then\n            echo \"No changes.\"\n          else\n            git config user.name \"github-actions[bot]\"\n            git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n            git add assets/stats.svg assets/activity.svg\n            git commit -m \"Update profile stats\"\n            git push\n          fi\n"
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs?status=completed&per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "37"
+   },
+   "json": {
+    "total_count": 10,
+    "workflow_runs": [
+     {
+      "id": 49132197537,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-13T16:09:16Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 49000899041,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-12T16:59:22Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 48846267472,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-11T18:20:53Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 48599230480,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-10T16:57:32Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 48331178285,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-09T15:02:04Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 48069743554,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-08T13:24:08Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 47812926525,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-07T11:43:38Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 47638917933,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-06T10:31:44Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 47511568703,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "schedule",
+      "created_at": "2026-12-05T10:52:22Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     },
+     {
+      "id": 47445440638,
+      "path": ".github/workflows/update-stats.yml",
+      "head_branch": "main",
+      "event": "push",
+      "created_at": "2026-12-04T23:16:54Z",
+      "conclusion": "success",
+      "head_repository": {
+       "full_name": "Ujjwalraj1808/Ujjwalraj1808"
+      }
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/49132197537/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "36"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-13T16:09:18Z",
+      "completed_at": "2026-12-13T16:09:27Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/49000899041/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "35"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-12T16:59:25Z",
+      "completed_at": "2026-12-12T16:59:38Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/48846267472/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "34"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-11T18:20:55Z",
+      "completed_at": "2026-12-11T18:21:03Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/48599230480/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "33"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-10T16:57:35Z",
+      "completed_at": "2026-12-10T16:57:46Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/48331178285/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "32"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-09T15:02:07Z",
+      "completed_at": "2026-12-09T15:02:16Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/48069743554/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "31"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-08T13:24:11Z",
+      "completed_at": "2026-12-08T13:24:18Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/47812926525/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "30"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-07T11:43:40Z",
+      "completed_at": "2026-12-07T11:43:48Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/47638917933/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "29"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-06T10:31:46Z",
+      "completed_at": "2026-12-06T10:31:53Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/47511568703/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "28"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-05T10:52:25Z",
+      "completed_at": "2026-12-05T10:52:34Z"
+     }
+    ]
+   }
+  },
+  "/repos/Ujjwalraj1808/Ujjwalraj1808/actions/runs/47445440638/jobs?per_page=100&page=1": {
+   "status": 200,
+   "headers": {
+    "x-ratelimit-remaining": "27"
+   },
+   "json": {
+    "total_count": 1,
+    "jobs": [
+     {
+      "name": "update",
+      "conclusion": "success",
+      "labels": [
+       "ubuntu-latest"
+      ],
+      "started_at": "2026-12-04T23:16:56Z",
+      "completed_at": "2026-12-04T23:17:02Z"
+     }
+    ]
+   }
+  }
+ }
+}

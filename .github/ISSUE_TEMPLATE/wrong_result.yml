@@ -1,0 +1,47 @@
+name: Wrong finding or repair
+description: WorkflowTrim reported a smell that is not there, missed one, or made a wrong repair.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - A finding that is wrong (false positive)
+        - A smell that was missed (false negative)
+        - A repair that is wrong or unsafe
+    validations:
+      required: true
+  - type: dropdown
+    id: rule
+    attributes:
+      label: Rule
+      options: ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "SEC1", "SEC2", "SEC3", "SEC4", "Not sure"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `workflowtrim --version`
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Workflow file
+      description: The smallest file that shows the problem, or a link to it. Remove any secrets.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command and output
+      render: text
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is wrong
+    validations:
+      required: true

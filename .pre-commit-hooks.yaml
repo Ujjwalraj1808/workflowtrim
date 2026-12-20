@@ -1,0 +1,8 @@
+# Hook for https://pre-commit.com: checks the workflow files that are being committed.
+- id: workflowtrim
+  name: WorkflowTrim (resource-waste smells)
+  description: Fails the commit when a changed GitHub Actions workflow has a finding that is not advisory.
+  language: python
+  entry: workflowtrim --fail-on finding --file
+  files: ^\.github/workflows/[^/]+\.ya?ml$
+  exclude: \.repaired\.ya?ml$

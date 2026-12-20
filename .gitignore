@@ -6,3 +6,16 @@ pr/
 fork/
 .venv/
 .ruff_cache/
+
+# test coverage data (pytest --cov)
+.coverage
+.coverage.*
+htmlcov/
+
+# package build output
+build/
+dist/
+*.egg-info/
+
+# scan history written by --history
+*.db
