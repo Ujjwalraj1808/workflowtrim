@@ -178,6 +178,11 @@ def s2(wf, repo, branch):
         # shared by all pull requests (and maybe by deployments); cancelling in it would let one PR cancel
         # another PR's run, so the repair is skipped and the finding stays reported
         return []
+    group = c.get("group") if isinstance(c, dict) else c
+    if "workflow_call" in events and (c is None or "github.workflow" in str(group)):
+        # v1.4: in a called workflow `github.workflow` is the caller's name, so caller and callee would get the
+        # same group and could cancel or block each other; the finding stays reported
+        return []
     if isinstance(c, dict):
         c["cancel-in-progress"] = CANCEL_PR_ONLY
         return [("S2", "workflow")]
@@ -284,6 +289,16 @@ def _checked_out_before(earlier_steps, dependency_path, anywhere=False):
     return False
 
 
+# first major version of each setup action that has the `cache:` input
+CACHE_SINCE = {"actions/setup-node": 2, "actions/setup-python": 2, "actions/setup-java": 2, "actions/setup-go": 3}
+
+
+def _too_old_to_cache(action, uses):
+    """True for a version tag below CACHE_SINCE (`@v1`, `@v2.1.0`); a commit SHA or branch name is not judged."""
+    m = re.fullmatch(r"v?(\d{1,3})(\.\d+)*", uses.partition("@")[2])
+    return bool(m) and int(m.group(1)) < CACHE_SINCE[action]
+
+
 def s3(wf, repo, branch):
     out = []
     for name, job in _jobs(wf).items():
@@ -307,6 +322,8 @@ def s3(wf, repo, branch):
                 continue   # a Gradle action in the job already manages the Gradle cache
             if _cache_redirected(wf, job, action):
                 continue   # the job points the package manager at its own cache directory on purpose (v0.12)
+            if _too_old_to_cache(action, uses):
+                continue   # v1.4: this major version of the setup action has no `cache:` input
             choice = _cache_input(action, lines, all_uses[:i], s.get("with"))
             if choice is None:
                 continue
@@ -345,6 +362,8 @@ def s5(wf, repo, branch):
             old = job["if"].strip()
             m = re.fullmatch(r"\$\{\{(.*)\}\}", old, re.S)
             old = m.group(1).strip() if m else old
+            if "${{" in old:
+                continue   # v1.4: several ${{ }} parts cannot be combined into one valid condition
             job["if"] = f"({old}) && ({guard})"
             out.append(("S5", name))
     return out

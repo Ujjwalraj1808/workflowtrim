@@ -42,6 +42,25 @@ def _code_only(text):
     return "".join(out)
 
 
+def _pipeline_timeout(code):
+    """True when a declarative pipeline has a `timeout` in its own `options { }` block (not a stage's or step's)."""
+    start = re.search(r"\bpipeline\s*\{", code)
+    depth, inside = 0, False
+    for m in re.finditer(r"\boptions\s*\{|\btimeout\s*\(|\{|\}", code[start.end():]):
+        t = m.group()
+        if t == "}":
+            depth -= 1
+            inside = inside and depth > 0
+            if depth < 0:
+                break
+        elif t.endswith("{"):
+            inside = inside or (depth == 0 and t.startswith("options"))
+            depth += 1
+        elif inside:
+            return True
+    return False
+
+
 def detect_jenkins(text):
     code = _code_only(text)
     start = re.search(r"\b(pipeline|node)\b\s*(\([^)]*\))?\s*\{", code)
@@ -52,8 +71,13 @@ def detect_jenkins(text):
         return code.count("\n", 0, match.start()) + 1
     top = line_of(start)
     out = []
-    if not re.search(r"\btimeout\s*\(", code):
-        out.append(("S1", "pipeline", "no `timeout`: a hung build holds its executor until someone aborts it", top))
+    any_timeout = re.search(r"\btimeout\s*\(", code)
+    declarative = start.group(1) == "pipeline"
+    if not (_pipeline_timeout(code) if declarative else any_timeout):
+        message = "no `timeout`: a hung build holds its executor until someone aborts it"
+        if any_timeout:
+            message = "no pipeline-level `timeout`: the ones on steps or stages do not cover the rest of the build"
+        out.append(("S1", "pipeline", message, top))
     if not re.search(r"\babortPrevious\s*:\s*true|\bmilestone\b", code):
         out.append(("S2", "pipeline", "superseded builds are not aborted (no `disableConcurrentBuilds"
                                       "(abortPrevious: true)`)", top))

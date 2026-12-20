@@ -4,8 +4,16 @@
 
 v1.4 development by Ujjwal Raj.
 
-The detector, the savings estimator and all study scripts are unchanged. The repairs make the same changes; only
-where the added lines are placed differs in some files (first entry below). Published result files are not regenerated.
+The GitHub Actions detector, the savings estimator and all study scripts are unchanged. Published result files are not
+regenerated. The repairs differ from the study's version in where some added lines are placed, and they now skip the
+unsafe or ineffective cases listed first below.
+
+- Repairs, GitHub Actions: no S2 repair for a `workflow_call` workflow whose group would use `github.workflow` (caller
+  and callee could cancel each other); no S3 `cache:` on setup actions too old to have it; no S5 guard on an `if:`
+  with several `${{ }}` parts.
+- GitLab CI (experimental): a job is not made `interruptible` when a deployment-like job would inherit it.
+- Jenkins (experimental): a `timeout` on a step or stage no longer hides a missing pipeline-level timeout.
+  Tests: `tests/test_audit_fixes_v14.py`.
 
 - CLI: a local file that is valid YAML but has no `jobs:` section (for example a config file given by mistake) is
   now reported as "not analysed ... not a GitHub Actions workflow" and the command exits with 1, like a file with a

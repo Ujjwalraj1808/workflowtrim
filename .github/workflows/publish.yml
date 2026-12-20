@@ -36,7 +36,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   publish:
-    if: github.event_name == 'workflow_dispatch'
+    # real PyPI only from main or a tag; TestPyPI from any branch
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.target == 'testpypi' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

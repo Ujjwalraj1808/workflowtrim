@@ -28,7 +28,7 @@ WorkflowTrim downloads the `.github/workflows/*.yml` files of a GitHub repositor
 To use only the command line tool, install it from GitHub (not on PyPI yet):
 
 ```
-pip install "git+https://github.com/Ujjwalraj1808/workflowtrim.git"
+pip install "git+https://github.com/Ujjwalraj1808/workflowtrim.git@dev/v1.4-fixes"
 workflowtrim --version
 ```
 
@@ -120,7 +120,9 @@ python -m workflowtrim --dir .github/workflows -v                       # progre
         with:
           sarif_file: workflowtrim.sarif
           category: workflowtrim
-``` Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
+```
+
+Apply a repair by committing the `.repaired.yml` content on a new branch and opening a pull request; roll back by deleting the branch or the `.repaired.yml` file.
 
 Example output (illustrative; the findings of a live repository change as its workflows change):
 

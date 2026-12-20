@@ -102,6 +102,24 @@ def _has_changes(value):
     return isinstance(value, list) and any(_has_changes(v) for v in value)
 
 
+def _deploy_like(name, job, data):
+    words = " ".join([str(name), str(job.get("stage", "")), _script(job, data)])
+    return "environment" in job or "resource_group" in job or bool(DEPLOY.search(words))
+
+
+def _cancellable_deploys(data):
+    """Names of the deployment-like jobs that end up `interruptible: true`, also through `extends` or `<<:`."""
+    default = data.get("default") if isinstance(data.get("default"), dict) else {}
+    out = set()
+    for name, value in data.items():
+        if not isinstance(value, dict) or name in GITLAB_KEYWORDS or str(name).startswith("."):
+            continue
+        job, _ = _resolve(name, data)
+        if _deploy_like(name, job, data) and job.get("interruptible", default.get("interruptible")) is True:
+            out.add(name)
+    return out
+
+
 def detect_gitlab(text):
     loaded = _load(text)
     if loaded is None:
@@ -227,17 +245,22 @@ def repair_gitlab(text, timeout=None):
                 applied.append((smell, loc))
         elif smell == "S2":
             done = 0
+            before = _cancellable_deploys(data)
             for name in data:
                 if not isinstance(data[name], dict) or str(name).startswith(".") or job_slot(name) is None:
                     continue
                 job, _ = _resolve(name, data)
                 if "script" not in job or "interruptible" in job:
                     continue
-                words = " ".join([str(name), str(job.get("stage", "")), _script(job, data)])
-                if "environment" in job or "resource_group" in job or DEPLOY.search(words):
+                if _deploy_like(name, job, data):
                     continue
                 slot = job_slot(name)
-                add(slot[0], [f"{slot[1]}interruptible: true"])
+                line = f"{slot[1]}interruptible: true"
+                # a deployment may inherit this job's settings (`extends`, `<<: *anchor`): try the line first
+                trial = _load(insert_lines(text, {slot[0]: [line]}))
+                if trial is None or _cancellable_deploys(trial[0]) - before:
+                    continue
+                add(slot[0], [line])
                 done += 1
             if done:
                 applied.append((smell, loc))
@@ -294,6 +317,8 @@ def check_gitlab(original, fixed, applied):
     return {"parses": new is not None,
             "only_lines_added": only_inserted(original, fixed),
             "settings_unchanged": new is not None and _only_added(old[0], new[0]),
+            "no_deploy_made_cancellable": new is not None and not (_cancellable_deploys(new[0])
+                                                                  - _cancellable_deploys(old[0])),
             "smells_gone": new is not None and smells_gone(detect_gitlab(fixed), applied)}
 
 
